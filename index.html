@@ -112,6 +112,25 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
 .hand .card.sel{transform:translateY(-16px);box-shadow:0 0 0 3px var(--gold),0 8px 18px rgba(0,0,0,.45)}
 .hand .card.new::after{content:"reçue";position:absolute;bottom:-1px;left:0;right:0;font-size:9px;text-align:center;background:var(--gold);color:#2a1d00;border-radius:0 0 8px 8px;font-weight:700}
 
+/* ---------- pile empilée ---------- */
+.stack{position:relative;width:calc(var(--cw)*3.2);height:calc(var(--ch) + 90px)}
+.grp{position:absolute;left:50%;top:60%;transform:translate(-50%,-50%) translate(var(--dx),var(--dy)) rotate(var(--rot))}
+.grp.old .card{filter:brightness(.8)}
+.grp .tagc{position:absolute;left:-8px;top:-12px;z-index:9;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;padding:2px 7px;border-radius:20px;background:#0a2a1e;border:1px solid var(--gold);color:var(--gold2);white-space:nowrap}
+.grp.last .tagc{background:var(--gold);color:#2a1d00}
+.grp.new{animation:drop .22s ease-out}
+@keyframes drop{from{opacity:0;margin-top:-34px}to{opacity:1;margin-top:0}}
+.cap{font-size:14px;text-align:center}
+.cap b{color:var(--gold2)}
+.stack.faded{opacity:.35}
+.hand .card.dim{filter:brightness(.55)}
+.hand.dealing .card{visibility:hidden}
+.hand.pop .card{animation:popin .3s backwards;animation-delay:calc(var(--i)*25ms)}
+@keyframes popin{from{opacity:0;transform:translateY(40px) scale(.6)}to{opacity:1}}
+.dealov{position:fixed;inset:0;z-index:40;pointer-events:none}
+.cb{position:fixed;border-radius:8px;border:3px solid #fbf8f1;background:repeating-linear-gradient(45deg,#8a2433 0 6px,#5e1520 6px 12px);box-shadow:0 3px 8px rgba(0,0,0,.4)}
+.dealtxt{position:fixed;left:0;right:0;text-align:center;font-family:Georgia,serif;color:var(--gold2);font-size:18px;letter-spacing:.1em}
+
 /* ---------- overlays ---------- */
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}
 .ov .box{max-width:420px}
@@ -207,7 +226,7 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
   <h3>Historique <button class="ib" id="logClose">✕</button></h3>
   <div class="rules">
     3 &lt; 4 … &lt; As &lt; 2 &lt; Joker seul. Simple sur simple, double sur double, triple sur triple.
-    Même valeur = « … ou ta gueule ». Carré fermé, 2 ou joker seul = pli coupé, le poseur rejoue.
+    Même valeur = « … ou ta gueule » pour le joueur suivant seulement : s'il passe, le suivant rejoue normalement. Carré fermé, 2 ou joker seul = pli coupé, le poseur rejoue.
     Fermer un carré : plus de cartes que le coup d'avant OK, jamais moins. Finir sur un 2 ou un joker = lépreux.<br>🫅 Roi · 🤴 Prince · 😇 Clergé · 🧎 Gueux · 🧟 Lépreux.
   </div>
   <ol id="logList"></ol>
@@ -225,6 +244,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 let S=null, es=null, sel=new Set();
+let seenRound=null, dealing=false, popPending=false, pileKey='';
+const COMBO_UP=['Simple','Double','Triple'];
 let session=null;
 try{session=JSON.parse(localStorage.getItem('president')||'null')}catch(e){}
 
@@ -323,8 +344,9 @@ function render(){
   const handIds=new Set(S.me.hand.map(c=>c.id));
   for(const id of [...sel]) if(!handIds.has(id)) sel.delete(id);
 
-  if(S.phase==='lobby') return renderLobby();
+  if(S.phase==='lobby'){seenRound=S.round;return renderLobby();}
   show('game');
+  checkDeal();
   renderGame();
   $('#results').classList.toggle('hidden',S.phase!=='results');
   if(S.phase==='results') renderResults();
@@ -379,23 +401,20 @@ function renderGame(){
   }
   if(t.forced!==null && S.phase==='playing') h+=`<div class="banner">${esc(t.forcedName)} ou ta gueule !</div>`;
   if(t.plays.length){
-    h+='<div class="pile">';
-    const pl=t.plays.slice(-3);
-    pl.forEach((p,i)=>{
-      const last=i===pl.length-1;
-      h+=`<div class="play ${last?'last':'old'}"><div class="pc">${p.cards.map(c=>cardHTML(c)).join('')}</div><div class="who">${esc(p.name)}</div></div>`;
-    });
-    h+='</div>';
     const top=t.plays[t.plays.length-1];
+    const key=S.round+':'+t.plays.length+':'+top.cards.map(c=>c.id).join();
+    h+=stackHTML(t.plays,key!==pileKey);pileKey=key;
+    h+=`<div class="cap"><b>${esc(top.name)}</b> : ${comboName(top.rank,top.n)}</div>`;
     if(t.streak>=2&&top.rank<12) h+=`<div class="carre">Carré de ${NAMES[top.rank]} : ${Math.min(t.streak,4)}/4</div>`;
   } else if(S.phase==='playing'){
     const lt=S.lastTrick;
     if(lt){
       const why={carre:'Carré fermé !',two:'Un 2 coupe le pli !',joker:'Joker !',pass:'Tout le monde passe.'}[lt.reason];
+      if(lt.plays&&lt.plays.length&&lt.plays[0].n) h+=stackHTML(lt.plays,false,true);
       h+=`<div class="empty"><b>${why}</b><br>${esc(lt.winner)} ramasse le pli</div>`;
     } else h+=`<div class="empty">Le tapis est vide</div>`;
   }
-  $('#table').innerHTML=h;
+  $('#table').innerHTML=dealing?'':h;
 
   // statut
   let s='',mine=false;
@@ -413,11 +432,19 @@ function renderGame(){
   // main
   const hand=$('#hand');
   hand.innerHTML=me.hand.map(c=>cardHTML(c,(sel.has(c.id)?'sel ':'')+(me.received.includes(c.id)?'new':''))).join('');
-  hand.querySelectorAll('.card').forEach(el=>el.onclick=()=>{
-    const id=el.dataset.id;
-    sel.has(id)?sel.delete(id):sel.add(id);
-    el.classList.toggle('sel',sel.has(id));
-    updateButtons();
+  hand.classList.toggle('dealing',dealing);
+  hand.classList.remove('pop');
+  if(popPending&&!dealing){popPending=false;void hand.offsetWidth;hand.classList.add('pop');}
+  const okR=myTurn?playableRanks():null;
+  hand.querySelectorAll('.card').forEach((el,i)=>{
+    const c=me.hand[i];
+    el.style.setProperty('--i',i);
+    if(okR&&!okR.has(c.r)) el.classList.add('dim');
+    el.onclick=()=>{
+      tapCard(c);
+      hand.querySelectorAll('.card').forEach(x=>x.classList.toggle('sel',sel.has(x.dataset.id)));
+      updateButtons();
+    };
   });
   layoutHand();
   updateButtons();
@@ -457,6 +484,100 @@ function renderResults(){
   $('#nextBtn').classList.toggle('hidden',!me.host);
   $('#nextBtn').disabled=S.players.length<3;
   $('#rHint').textContent=me.host?"Les nouveaux joueurs peuvent rejoindre avant la prochaine manche.":"En attente que l'hôte relance…";
+}
+
+// Pile : les coups s'empilent, ceux d'en dessous dépassent
+function stackHTML(plays,anim,faded){
+  const pl=plays.slice(-5),k=pl.length;
+  return `<div class="stack${faded?' faded':''}">`+pl.map((p,j)=>{
+    const d=k-1-j,last=d===0,rot=last?0:(d%2?-6:5);
+    const lab=p.rank===13&&p.n===1?'Joker':COMBO_UP[p.n-1];
+    return `<div class="grp ${last?'last':'old'}${last&&anim?' new':''}" style="--dx:${-d*16}px;--dy:${-d*22}px;--rot:${rot}deg;z-index:${j}"><span class="tagc">${lab}</span><div class="pc">${p.cards.map(c=>cardHTML(c)).join('')}</div></div>`;
+  }).join('')+'</div>';
+}
+
+// Valeurs jouables dans ma main pour le coup en cours
+function playableRanks(){
+  const me=S.me,t=S.trick,top=t.plays[t.plays.length-1],ok=new Set(),cnt={};
+  me.hand.forEach(c=>cnt[c.r]=(cnt[c.r]||0)+1);
+  const jk=cnt[13]||0;
+  const canNat=R=>{
+    const n=cnt[R]||0;if(!n)return false;
+    const kc=Math.max(top.n,4-t.streak);
+    const closing=top.rank===R&&R<12&&kc<=3&&n+jk>=kc;
+    if(t.forced!==null) return R===t.forced&&(n+jk>=top.n||closing);
+    return (R>=top.rank&&n+jk>=top.n)||closing;
+  };
+  for(const r in cnt){
+    const R=+r;
+    if(!top){ok.add(R);continue}
+    if(R===13){if((t.forced===null&&jk>=top.n)||Object.keys(cnt).some(x=>+x!==13&&canNat(+x)))ok.add(13);continue}
+    if(canNat(R))ok.add(R);
+  }
+  return ok;
+}
+
+// Toucher une carte sélectionne automatiquement le simple/double/triple qui va bien
+function tapCard(c){
+  const me=S.me;
+  if(sel.has(c.id)){sel.delete(c.id);return}
+  if(S.phase!=='playing'||c.r===13){sel.add(c.id);return}
+  const t=S.trick,top=t.plays[t.plays.length-1];
+  const nat=me.hand.filter(x=>x.r===c.r),jk=me.hand.filter(x=>x.r===13);
+  let k;
+  if(!top) k=Math.min(3,nat.length);
+  else{
+    k=top.n;
+    const kc=Math.max(top.n,4-t.streak);
+    if(top.rank===c.r&&c.r<12&&kc<=3&&nat.length>=kc) k=kc; // de quoi fermer le carré
+  }
+  sel.clear();
+  const pick=[c,...nat.filter(x=>x.id!==c.id)].slice(0,k);
+  if(pick.length<k) pick.push(...jk.slice(0,k-pick.length));
+  pick.forEach(x=>sel.add(x.id));
+}
+
+// Animation mélange + distribution (en accéléré)
+function checkDeal(){
+  const inGame=S.phase==='exchange'||S.phase==='playing';
+  if(seenRound!==null&&S.round>seenRound&&inGame&&!document.hidden){
+    seenRound=S.round;dealing=true;sel.clear();
+    requestAnimationFrame(()=>requestAnimationFrame(dealAnim));
+  } else if(seenRound===null||S.round>seenRound) seenRound=S.round;
+}
+function dealAnim(){
+  const ov=document.createElement('div');ov.className='dealov';document.body.appendChild(ov);
+  const probe=document.querySelector('#hand .card');
+  const cw=probe?probe.offsetWidth:64,ch=probe?probe.offsetHeight:92;
+  const tb=$('#table').getBoundingClientRect();
+  const cx=tb.left+tb.width/2-cw/2,cy=tb.top+tb.height/2-ch/2;
+  const mk=(x,y)=>{const b=document.createElement('div');b.className='cb';Object.assign(b.style,{left:x+'px',top:y+'px',width:cw+'px',height:ch+'px'});ov.appendChild(b);return b};
+  const txt=document.createElement('div');txt.className='dealtxt';txt.style.top=(cy+ch+26)+'px';txt.textContent='Mélange…';ov.appendChild(txt);
+  const deck=[];for(let i=0;i<10;i++)deck.push(mk(cx,cy-i*0.7));
+  const T=170,R=2;
+  deck.forEach((b,i)=>{
+    const dir=i%2?1:-1,kf=[];
+    for(let s=0;s<R;s++){kf.push({transform:'translate(0,0) rotate(0deg)'});kf.push({transform:`translate(${dir*cw*0.8}px,-6px) rotate(${dir*12}deg)`});}
+    kf.push({transform:'translate(0,0) rotate(0deg)'});
+    b.animate(kf,{duration:R*T*2,easing:'ease-in-out'});
+  });
+  setTimeout(()=>{
+    txt.textContent='Distribution…';
+    const seats=[...document.querySelectorAll('#seats .seat')];
+    const hr=$('#hand').getBoundingClientRect();
+    const N=S.players.length,total=S.options.jokers?54:52,step=Math.min(22,1000/total);
+    for(let i=0;i<total;i++){
+      const p=S.players[i%N],mine=p.id===S.me.id;
+      let tx,ty;
+      if(mine){tx=hr.left+hr.width/2-cw/2;ty=hr.top+hr.height/2-ch/2}
+      else{const s=seats[i%N]?.getBoundingClientRect();tx=s?s.left+s.width/2-cw/2:cx;ty=s?s.top+s.height/2-ch/2:-ch}
+      const b=mk(cx,cy);b.style.opacity=0;
+      const rot=Math.random()*40-20,sc=mine?1:.45,end=`translate(${tx-cx}px,${ty-cy}px) rotate(${rot}deg) scale(${sc})`;
+      b.animate([{transform:'translate(0,0)',opacity:1},{transform:end,opacity:1,offset:.85},{transform:end,opacity:0}],{duration:300,delay:i*step,easing:'cubic-bezier(.2,.7,.3,1)',fill:'forwards'});
+    }
+    deck.forEach((b,i)=>b.animate([{opacity:1},{opacity:0}],{duration:150,delay:total*step*(i+1)/deck.length,fill:'forwards'}));
+    setTimeout(()=>{ov.remove();dealing=false;popPending=true;render();},total*step+340);
+  },R*T*2+60);
 }
 
 let tt;

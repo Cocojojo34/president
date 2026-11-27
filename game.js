@@ -61,7 +61,7 @@ class Game {
   }
 
   resetRoundState() {
-    this.trick = { plays: [], out: new Set(), passed: new Set(), lastPlayer: null };
+    this.trick = { plays: [], out: new Set(), passed: new Set(), lastPlayer: null, forcedOff: false };
     this.lastTrick = null;
     this.finished = [];
     this.bad = [];
@@ -216,7 +216,7 @@ class Game {
   // "6 ou ta gueule" : les deux derniers coups ont la même valeur
   forcedRank() {
     const pl = this.trick.plays;
-    if (pl.length < 2) return null;
+    if (pl.length < 2 || this.trick.forcedOff) return null;
     const a = pl[pl.length - 1], b = pl[pl.length - 2];
     return a.rank === b.rank && a.rank < TWO ? a.rank : null;
   }
@@ -258,6 +258,7 @@ class Game {
     const top = this.top();
     this.trick.plays.push({ pid: p.id, name: p.name, cards, rank, n });
     this.trick.passed.clear();
+    this.trick.forcedOff = false;
     this.trick.lastPlayer = p.id;
     this.received[p.id] = [];
 
@@ -293,7 +294,8 @@ class Game {
     const forced = this.forcedRank();
     this.trick.passed.add(p.id);
     if (forced === null) this.trick.out.add(p.id);
-    this.addLog(`${p.name} passe${forced !== null ? ' (pourra revenir dans le pli)' : ''}`);
+    else this.trick.forcedOff = true; // "X ou ta gueule" ne bloque que ce joueur
+    this.addLog(`${p.name} passe${forced !== null ? ' (pourra revenir, le suivant joue normalement)' : ''}`);
     this.advance(p.id);
   }
 
@@ -306,7 +308,7 @@ class Game {
 
   endTrick(winnerId, reason) {
     this.lastTrick = { plays: this.trick.plays, winner: this.name(winnerId), reason };
-    this.trick = { plays: [], out: new Set(), passed: new Set(), lastPlayer: null };
+    this.trick = { plays: [], out: new Set(), passed: new Set(), lastPlayer: null, forcedOff: false };
     let leader = this.byId(winnerId);
     if (!leader || !leader.hand.length) leader = this.nextInSeat(winnerId, this.active());
     this.turn = leader.id;
@@ -380,7 +382,7 @@ class Game {
         streak: this.streak(),
         need: top ? top.n : 0,
       },
-      lastTrick: this.lastTrick ? { winner: this.lastTrick.winner, reason: this.lastTrick.reason, plays: this.lastTrick.plays.slice(-3).map((x) => ({ name: x.name, cards: x.cards })) } : null,
+      lastTrick: this.lastTrick ? { winner: this.lastTrick.winner, reason: this.lastTrick.reason, plays: this.lastTrick.plays.slice(-5).map((x) => ({ name: x.name, cards: x.cards, rank: x.rank, n: x.n })) } : null,
       pending: Object.entries(this.pending).map(([id, v]) => ({ id, name: this.name(id), to: v.to, toName: this.name(v.to), n: v.n })),
       results: this.results,
       log: this.log.slice(-40),
