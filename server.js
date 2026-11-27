@@ -22,6 +22,23 @@ function broadcast(room) {
   }
 }
 
+// Passe automatique quand le joueur dont c'est le tour n'a aucun coup possible
+function scheduleAuto(room) {
+  clearTimeout(room.autoT);
+  const g = room.game;
+  if (g.phase !== 'playing' || !g.turn || !g.trick.plays.length) return;
+  const p = g.byId(g.turn);
+  if (!p || g.hasLegalPlay(p)) return;
+  const v = g.version;
+  room.autoT = setTimeout(() => {
+    if (g.version !== v || g.turn !== p.id) return;
+    try { g.pass(p, true); } catch (e) { return; }
+    g.version++;
+    broadcast(room);
+    scheduleAuto(room);
+  }, 1300);
+}
+
 function send(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(obj));
@@ -96,13 +113,16 @@ const server = http.createServer(async (req, res) => {
         case 'play': g.play(me, body.cards); break;
         case 'pass': g.pass(me); break;
         case 'cut': g.play(me, body.cards, true); break;
+        case 'emote': g.emote(me, body.e); break;
         case 'give': g.giveBack(me, body.cards); break;
         case 'auto': g.autoAct(me, body.target); break;
         case 'leave': g.removePlayer(me.id, me); break;
         case 'kick': g.removePlayer(body.target, me); break;
         default: throw new GameError('Action inconnue');
       }
+      g.version++;
       broadcast(room);
+      scheduleAuto(room);
       return send(res, 200, { ok: true });
     } catch (e) {
       if (e instanceof GameError) return send(res, 400, { error: e.message });

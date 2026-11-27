@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0c2a1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Président">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🫅</text></svg>">
 <title>Président — entre potes</title>
 <style>
 :root{
@@ -133,6 +138,15 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
 .cb{position:fixed;border-radius:8px;border:3px solid #fbf8f1;background:repeating-linear-gradient(45deg,#8a2433 0 6px,#5e1520 6px 12px);box-shadow:0 3px 8px rgba(0,0,0,.4)}
 .dealtxt{position:fixed;left:0;right:0;text-align:center;font-family:Georgia,serif;color:var(--gold2);font-size:18px;letter-spacing:.1em}
 
+.emo{display:flex;gap:4px;justify-content:center;padding:4px 12px 6px;flex-wrap:wrap}
+.emo button{font-size:21px;background:rgba(0,0,0,.25);border-radius:9px;padding:3px 5px}
+.float{position:fixed;z-index:45;font-size:34px;pointer-events:none;animation:floatup 2.2s ease-out forwards}
+@keyframes floatup{0%{transform:translate(-50%,0) scale(.4);opacity:0}15%{transform:translate(-50%,-10px) scale(1.2);opacity:1}100%{transform:translate(-50%,-90px) scale(1);opacity:0}}
+.revchip{font-size:12px;font-weight:800;letter-spacing:.08em;color:#fff;background:linear-gradient(90deg,#7c3aed,#c026d3);padding:4px 10px;border-radius:20px}
+body.rev{background:radial-gradient(ellipse at 50% 35%,#3b1d5e 0%,#24103d 45%,#140924 100%)}
+body.myturn .hand{filter:drop-shadow(0 0 10px rgba(245,215,126,.35))}
+@media (max-width:480px){.top .t{display:none}}
+
 /* ---------- overlays ---------- */
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}
 .ov .box{max-width:420px}
@@ -179,6 +193,7 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
       <button class="btn ghost" id="joinBtn">Rejoindre</button>
     </div>
     <p class="hint" id="homeMsg"></p>
+    <button class="btn ghost wide" style="margin-top:14px;font-size:13px;padding:9px" id="rulesBtn">📖 Règles du jeu</button>
   </div>
 </div>
 
@@ -202,8 +217,11 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
     <div class="t">PRÉSIDENT</div>
     <div class="meta" id="gMeta"></div>
     <button class="ib" id="shareBtn2">Inviter</button>
-    <button class="ib" id="logBtn">Historique</button>
+    <button class="ib" id="emoBtn" title="Réactions">😀</button>
+    <button class="ib" id="sndBtn" title="Son">🔊</button>
+    <button class="ib" id="logBtn" title="Historique et règles">📜</button>
   </div>
+  <div id="emoPanel" class="emo hidden"></div>
   <div class="seats" id="seats"></div>
   <div class="table" id="table"></div>
   <div class="status" id="status"></div>
@@ -228,7 +246,7 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
 <aside id="log">
   <h3>Historique <button class="ib" id="logClose">✕</button></h3>
   <div class="rules">
-    3 &lt; 4 … &lt; As &lt; 2 &lt; Joker seul. Simple sur simple, double sur double, triple sur triple.
+    3 &lt; 4 … &lt; As &lt; 2 &lt; Joker seul. 🔄 Révolution : 4 cartes pareilles posées d'un coup inversent l'ordre (le 3 devient la plus forte, le 2 la plus faible) jusqu'à la prochaine révolution ou la fin de la manche. Si tu ne peux pas jouer, tu passes automatiquement. Simple sur simple, double sur double, triple sur triple.
     Même valeur = « … ou ta gueule » pour le joueur suivant seulement : s'il passe, le suivant rejoue normalement. Carré fermé, 2 ou joker seul = pli coupé, le poseur rejoue.
     Fermer un carré : plus de cartes que le coup d'avant OK, jamais moins. Finir sur un 2 ou un joker = lépreux. ✂️ Couper : si tu as de quoi fermer le carré, tu peux le faire même hors de ton tour. Quand le Roi pose sa dernière carte, le suivant doit passer (et relance) : s'il joue dessus, il finit Lépreux.<br>🫅 Roi · 🤴 Prince · 😇 Clergé · 🧎 Gueux · 🧟 Lépreux.
   </div>
@@ -241,14 +259,14 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
 const LABELS=['3','4','5','6','7','8','9','10','V','D','R','A','2','★'];
 const NAMES=['3','4','5','6','7','8','9','10','Valet','Dame','Roi','As','2','Joker'];
 const SUIT={S:'♠',H:'♥',D:'♦',C:'♣'};
-const COMBO=['simple','double','triple'];
+const COMBO=['simple','double','triple','carré'];
 const ROLE_ICON={'Roi':'🫅','Prince':'🤴','Cardinal':'🧑‍⚖️','Évêque':'🧙‍♂️','Prêtre':'😇','Moine':'🧘','Gueux':'🧎','Lépreux':'🧟'};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 let S=null, es=null, sel=new Set();
 let seenRound=null, dealing=false, popPending=false, pileKey='';
-const COMBO_UP=['Simple','Double','Triple'];
+const COMBO_UP=['Simple','Double','Triple','Carré'];
 let session=null;
 try{session=JSON.parse(localStorage.getItem('president')||'null')}catch(e){}
 
@@ -329,6 +347,14 @@ $('#passBtn').onclick=()=>{sel.clear();act('pass')};
 $('#cutBtn').onclick=()=>{const ids=cutCards();if(ids){sel.clear();act('cut',{cards:ids})}};
 $('#logBtn').onclick=()=>$('#log').classList.add('open');
 $('#logClose').onclick=()=>$('#log').classList.remove('open');
+$('#rulesBtn').onclick=()=>$('#log').classList.add('open');
+const EMOS=['😂','🔥','😡','😱','👑','🧟','👏','🤡'];
+$('#emoPanel').innerHTML=EMOS.map(e=>`<button data-e="${e}">${e}</button>`).join('');
+$('#emoPanel').querySelectorAll('button').forEach(b=>b.onclick=()=>{act('emote',{e:b.dataset.e});$('#emoPanel').classList.add('hidden')});
+$('#emoBtn').onclick=()=>$('#emoPanel').classList.toggle('hidden');
+let muted=false;try{muted=localStorage.getItem('president_mute')==='1'}catch(e){}
+const setSnd=()=>{$('#sndBtn').textContent=muted?'🔇':'🔊'};setSnd();
+$('#sndBtn').onclick=()=>{muted=!muted;try{localStorage.setItem('president_mute',muted?'1':'0')}catch(e){}setSnd();if(!muted)beep('turn')};
 
 function show(id){['home','lobby','game'].forEach(x=>$('#'+x).classList.toggle('hidden',x!==id))}
 
@@ -355,10 +381,11 @@ function render(){
   $('#results').classList.toggle('hidden',S.phase!=='results');
   if(S.phase==='results') renderResults();
   $('#logList').innerHTML=S.log.slice().reverse().map(l=>`<li>${esc(l)}</li>`).join('');
+  effects();
 }
 
 function renderLobby(){
-  show('lobby');$('#results').classList.add('hidden');
+  show('lobby');$('#results').classList.add('hidden');document.body.classList.remove('rev','myturn');
   $('#lCode').textContent=S.code;
   $('#lPlayers').innerHTML=S.players.map(p=>`<li><span class="dot ${p.connected?'':'off'}"></span><span class="nm">${esc(p.name)}${p.id===S.me.id?' <span style="color:var(--mute);font-weight:400">(toi)</span>':''}</span>${p.host?'<span class="tag">hôte</span>':''}${S.me.host&&p.id!==S.me.id?`<button class="x" data-kick="${p.id}" title="Exclure">✕</button>`:''}</li>`).join('');
   $('#lPlayers').querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>act('kick',{target:b.dataset.kick}));
@@ -376,6 +403,8 @@ function renderGame(){
   const me=S.me, myTurn=S.turn===me.id && S.phase==='playing';
   const turnP=S.players.find(p=>p.id===S.turn);
   $('#gMeta').textContent=`${S.code} · manche ${S.round}`;
+  document.body.classList.toggle('rev',!!S.revolution&&S.phase==='playing');
+  document.body.classList.toggle('myturn',myTurn);
 
   // sièges
   $('#seats').innerHTML=S.players.map(p=>{
@@ -404,18 +433,18 @@ function renderGame(){
       ?`Tu es <b>${esc(S.players.find(p=>p.id===me.id).role||'')}</b> : choisis <b>${mine.n} carte${mine.n>1?'s':''}</b> à donner à <b>${esc(mine.toName)}</b>`
       :`Échange des cartes en cours… (${S.pending.map(x=>esc(x.name)).join(', ')})`}</div>`;
   }
-  if(t.trapFor&&S.phase==='playing') h+='<div class="banner">👑 Dernière carte du Roi !</div>';
-  else if(t.forced!==null && S.phase==='playing') h+=`<div class="banner">${esc(t.forcedName)} ou ta gueule !</div>`;
+  if(S.revolution&&S.phase==='playing') h+='<div class="revchip">🔄 RÉVOLUTION · 3 &gt; … &gt; 2</div>';
+  if(t.forced!==null && S.phase==='playing') h+=`<div class="banner">${esc(t.forcedName)} ou ta gueule !</div>`;
   if(t.plays.length){
     const top=t.plays[t.plays.length-1];
     const key=S.round+':'+t.plays.length+':'+top.cards.map(c=>c.id).join();
     h+=stackHTML(t.plays,key!==pileKey);pileKey=key;
     h+=`<div class="cap"><b>${esc(top.name)}</b> : ${comboName(top.rank,top.n)}</div>`;
-    if(t.streak>=2&&top.rank<12) h+=`<div class="carre">Carré de ${NAMES[top.rank]} : ${Math.min(t.streak,4)}/4</div>`;
+    if(t.streak>=2&&top.rank!==S.best&&top.rank!==13) h+=`<div class="carre">Carré de ${NAMES[top.rank]} : ${Math.min(t.streak,4)}/4</div>`;
   } else if(S.phase==='playing'){
     const lt=S.lastTrick;
     if(lt){
-      const why={carre:'Carré fermé !',two:'Un 2 coupe le pli !',joker:'Joker !',pass:'Tout le monde passe.',roi:'Nouveau pli !'}[lt.reason];
+      const why={revolution:'🔄 Révolution !',carre:'Carré fermé !',two:`Un ${NAMES[S.best]} coupe le pli !`,joker:'Joker !',pass:'Tout le monde passe.',roi:'Nouveau pli !'}[lt.reason];
       if(lt.plays&&lt.plays.length&&lt.plays[0].n) h+=stackHTML(lt.plays,false,true);
       h+=`<div class="empty"><b>${why}</b><br>${esc(lt.winner)} ramasse le pli</div>`;
     } else h+=`<div class="empty">Le tapis est vide</div>`;
@@ -427,10 +456,10 @@ function renderGame(){
   if(S.phase==='playing'){
     if(myTurn){
       mine=true;
-      if(t.trapFor===me.id) s='👑 Dernière carte du Roi : passe pour relancer (si tu joues dessus → Lépreux !)';
-      else if(!t.plays.length) s='À toi de commencer le pli';
+      if(!t.plays.length) s='À toi de commencer le pli';
       else if(t.forced!==null) s=`${t.forcedName} ou ta gueule : pose un ${t.forcedName} ou passe`;
       else {const top=t.plays[t.plays.length-1]; s=`À toi : ${COMBO[t.need-1]} de ${NAMES[top.rank]} ou plus fort`;}
+      if(t.plays.length&&me.playable&&!me.playable.length) s='Aucun coup possible… tu passes';
     } else if(turnP) s=`Au tour de ${turnP.name}…`;
     if(!me.hand.length) s=S.players.find(p=>p.id===me.id).bad?'Tu as fini sur un 2 ou un joker… lépreux ! 🧟':'Tu as fini, bien joué ! 🎉';
   }
@@ -471,7 +500,7 @@ function updateButtons(){
   }
   xb.classList.remove('hidden');pb.classList.remove('hidden');
   const myTurn=S.turn===me.id&&S.phase==='playing';
-  pb.disabled=!myTurn||sel.size<1||sel.size>3;
+  pb.disabled=!myTurn||sel.size<1||sel.size>4;
   pb.textContent=sel.size?`Jouer (${sel.size})`:'Jouer';
   xb.disabled=!myTurn||!S.trick.plays.length;
 }
@@ -507,31 +536,15 @@ function stackHTML(plays,anim,faded){
 }
 
 // Valeurs jouables dans ma main pour le coup en cours
-function playableRanks(){
-  const me=S.me,t=S.trick,top=t.plays[t.plays.length-1],ok=new Set(),cnt={};
-  me.hand.forEach(c=>cnt[c.r]=(cnt[c.r]||0)+1);
-  const jk=cnt[13]||0;
-  const canNat=R=>{
-    const n=cnt[R]||0;if(!n)return false;
-    const kc=Math.max(top.n,4-t.streak);
-    const closing=top.rank===R&&R<12&&kc<=3&&n+jk>=kc;
-    if(t.forced!==null) return R===t.forced&&(n+jk>=top.n||closing);
-    return (R>=top.rank&&n+jk>=top.n)||closing;
-  };
-  for(const r in cnt){
-    const R=+r;
-    if(!top){ok.add(R);continue}
-    if(R===13){if((t.forced===null&&jk>=top.n)||Object.keys(cnt).some(x=>+x!==13&&canNat(+x)))ok.add(13);continue}
-    if(canNat(R))ok.add(R);
-  }
-  return ok;
-}
+function playableRanks(){return new Set(S.me.playable||[])}
 
 // Toucher une carte sélectionne automatiquement le simple/double/triple qui va bien
 function tapCard(c){
   const me=S.me;
   if(sel.has(c.id)){sel.delete(c.id);return}
   if(S.phase!=='playing'||c.r===13){sel.add(c.id);return}
+  const selC=me.hand.filter(x=>sel.has(x.id));
+  if(selC.length===3&&selC.every(x=>x.r===c.r||x.r===13)){sel.add(c.id);return} // 4e carte = révolution
   const t=S.trick,top=t.plays[t.plays.length-1];
   const nat=me.hand.filter(x=>x.r===c.r),jk=me.hand.filter(x=>x.r===13);
   let k;
@@ -539,7 +552,7 @@ function tapCard(c){
   else{
     k=top.n;
     const kc=Math.max(top.n,4-t.streak);
-    if(top.rank===c.r&&c.r<12&&kc<=3&&nat.length>=kc) k=kc; // de quoi fermer le carré
+    if(top.rank===c.r&&c.r!==S.best&&kc<=3&&nat.length>=kc) k=kc; // de quoi fermer le carré
   }
   sel.clear();
   const pick=[c,...nat.filter(x=>x.id!==c.id)].slice(0,k);
@@ -549,13 +562,8 @@ function tapCard(c){
 
 // Cartes pour fermer le carré hors de son tour (bouton Couper)
 function cutCards(){
-  if(!S||S.phase!=='playing'||!S.me.hand.length)return null;
-  const t=S.trick,top=t.plays[t.plays.length-1];
-  if(!top||top.rank>=12||t.lastPid===S.me.id)return null;
-  const k=Math.max(top.n,4-t.streak);if(k>3)return null;
-  const nat=S.me.hand.filter(c=>c.r===top.rank),jk=S.me.hand.filter(c=>c.r===13);
-  if(!nat.length||nat.length+jk.length<k)return null;
-  return [...nat,...jk].slice(0,k).map(c=>c.id);
+  if(!S||S.phase!=='playing')return null;
+  return S.me.cut||null;
 }
 
 // Animation mélange + distribution (en accéléré)
@@ -599,6 +607,41 @@ function dealAnim(){
     deck.forEach((b,i)=>b.animate([{opacity:1},{opacity:0}],{duration:150,delay:total*step*(i+1)/deck.length,fill:'forwards'}));
     setTimeout(()=>{ov.remove();dealing=false;popPending=true;render();},total*step+340);
   },R*T*2+60);
+}
+
+// Sons générés (aucun fichier) + vibration + réactions
+let actx=null;
+function beep(kind){
+  if(muted)return;
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    const t0=actx.currentTime,o=actx.createOscillator(),g=actx.createGain();
+    const P={card:[[520,.05],[380,.06]],turn:[[660,.09],[880,.12]],cut:[[300,.05],[900,.12]],rev:[[200,.12],[400,.12],[800,.18]],win:[[523,.1],[659,.1],[784,.2]]}[kind]||[[440,.1]];
+    o.type=kind==='card'?'triangle':'sine';o.connect(g);g.connect(actx.destination);
+    let t=t0;P.forEach(([f,d])=>{o.frequency.setValueAtTime(f,t);t+=d});
+    g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(.18,t0+.01);g.gain.exponentialRampToValueAtTime(.0001,t);
+    o.start(t0);o.stop(t+.02);
+  }catch(e){}
+}
+let prev=null,lastEmo=0;
+function effects(){
+  if(!S||!S.me)return;
+  const p=prev;
+  prev={turn:S.turn,plays:S.trick.plays.length,phase:S.phase};
+  (S.emotes||[]).forEach(x=>{if(x.t<=lastEmo)return;lastEmo=x.t;floatEmo(x)});
+  if(!p)return;
+  if(S.phase==='playing'&&S.turn===S.me.id&&p.turn!==S.me.id){beep('turn');try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}}
+  else if(S.trick.plays.length>p.plays) beep('card');
+  else if(S.trick.plays.length<p.plays&&S.lastTrick) beep(S.lastTrick.reason==='revolution'?'rev':'cut');
+  if(S.phase==='results'&&p.phase!=='results') beep('win');
+}
+function floatEmo(x){
+  const i=S.players.findIndex(p=>p.id===x.pid);
+  const seat=document.querySelectorAll('#seats .seat')[i];
+  if(!seat||$('#game').classList.contains('hidden'))return;
+  const r=seat.getBoundingClientRect(),el=document.createElement('div');
+  el.className='float';el.textContent=x.e;el.style.left=(r.left+r.width/2)+'px';el.style.top=(r.top+r.height/2-10)+'px';
+  document.body.appendChild(el);setTimeout(()=>el.remove(),2300);
 }
 
 let tt;
