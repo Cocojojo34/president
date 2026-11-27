@@ -58,6 +58,9 @@ class Game {
     this.tally = {}; // id -> { pres, tdc }
     this.lastActivity = Date.now();
     this.emotes = [];
+    this.announces = [];
+    this.annSeq = 0;
+    this.requests = []; // demandes pour rejoindre en cours de partie
     this.version = 0;
     this.resetRoundState();
   }
@@ -78,6 +81,7 @@ class Game {
   // ---------- joueurs ----------
   byId(id) { return this.players.find((p) => p.id === id); }
   byToken(t) { return this.players.find((p) => p.token === t); }
+  reqByToken(t) { return this.requests.find((r) => r.token === t); }
   name(id) { const p = this.byId(id); return p ? p.name : '?'; }
 
   addPlayer(name) {
@@ -94,13 +98,80 @@ class Game {
   }
 
   removePlayer(id, by) {
-    if (this.phase === 'exchange' || this.phase === 'playing') throw new GameError('Impossible pendant une manche');
     const p = this.byId(id);
     if (!p) return;
     if (by && by.id !== id && !by.host) throw new GameError("Seul l'hôte peut exclure");
+    const kicked = by && by.id !== id;
+    if (this.phase === 'playing' && p.hand.length) {
+      // sa main est défaussée et la partie continue sans lui
+      const wasTurn = this.turn === id;
+      const leading = !this.trick.plays.length;
+      const nextLead = this.nextInSeat(id, this.active().filter((x) => x.id !== id));
+      p.hand = [];
+      if (this.trick.trap && this.trick.trap.target === id) this.trick.trap = null;
+      if (wasTurn) {
+        if (leading) this.turn = nextLead ? nextLead.id : null;
+        else { this.trick.out.add(id); this.advance(id); }
+      }
+    }
+    if (this.phase === 'exchange') {
+      for (const [gid, v] of Object.entries(this.pending)) if (gid === id || v.to === id) delete this.pending[gid];
+      p.hand = [];
+    }
+    if (this.starter === id) {
+      const nx = this.nextInSeat(id, this.players.filter((x) => x.id !== id));
+      this.starter = nx ? nx.id : null;
+    }
     this.players = this.players.filter((x) => x.id !== id);
+    this.finished = this.finished.filter((x) => x !== id);
+    this.bad = this.bad.filter((x) => x !== id);
+    this.doomed = this.doomed.filter((x) => x !== id);
     if (p.host && this.players.length) this.players[0].host = true;
-    this.addLog(`${p.name} quitte la table`);
+    this.addLog(`${p.name} ${kicked ? 'a été exclu de la table' : 'quitte la table'}`);
+    if (this.phase === 'exchange' && !Object.keys(this.pending).length) this.beginPlay();
+    if (this.phase === 'playing') {
+      if (this.checkGameOver()) return;
+      const t = this.byId(this.turn);
+      if (!t || !t.hand.length) { const a = this.active()[0]; this.turn = a ? a.id : null; }
+    }
+  }
+
+  // Rejoindre : direct avant la 1re manche, sinon demande à valider par l'hôte
+  join(name) {
+    if (this.round === 0 && this.phase === 'lobby') return { p: this.addPlayer(name), pending: false };
+    name = String(name || '').trim().slice(0, 16);
+    if (!name) throw new GameError('Choisis un pseudo');
+    if (this.players.length + this.requests.length >= 8) throw new GameError('Table pleine (8 joueurs max)');
+    if ([...this.players, ...this.requests].some((x) => x.name.toLowerCase() === name.toLowerCase())) throw new GameError('Ce pseudo est déjà pris');
+    const r = { id: rid(6), token: rid(24), name, connected: 0 };
+    this.requests.push(r);
+    this.addLog(`${name} demande à rejoindre la table`);
+    return { p: r, pending: true };
+  }
+
+  accept(by, reqId) {
+    if (!by.host) throw new GameError("Seul l'hôte peut accepter");
+    const r = this.requests.find((x) => x.id === reqId);
+    if (!r) throw new GameError('Demande introuvable');
+    if (this.players.length >= 8) throw new GameError('Table pleine (8 joueurs max)');
+    this.requests = this.requests.filter((x) => x !== r);
+    const inRound = this.phase === 'exchange' || this.phase === 'playing';
+    this.players.push({ id: r.id, token: r.token, name: r.name, hand: [], host: false, connected: r.connected, spec: inRound });
+    this.tally[r.id] = { pres: 0, tdc: 0 };
+    this.addLog(`${r.name} rejoint la table${inRound ? ' (jouera la prochaine manche en Neutre)' : ' (Neutre)'}`);
+  }
+
+  refuse(by, reqId) {
+    const r = this.requests.find((x) => x.id === reqId);
+    if (!r) return false;
+    if (!by.host) throw new GameError("Seul l'hôte peut refuser");
+    this.requests = this.requests.filter((x) => x !== r);
+    this.addLog(`La demande de ${r.name} a été refusée`);
+    return true;
+  }
+
+  requestView(r) {
+    return { code: this.code, waiting: true, name: r.name, phase: this.phase, players: this.players.map((p) => p.name) };
   }
 
   addLog(msg) {
@@ -135,7 +206,7 @@ class Game {
     this.resetRoundState();
     this.round++;
     const deck = shuffle(makeDeck(this.options.jokers));
-    this.players.forEach((p) => (p.hand = []));
+    this.players.forEach((p) => { p.hand = []; p.spec = false; });
     deck.forEach((c, i) => this.players[i % this.players.length].hand.push(c));
     this.players.forEach((p) => sortHand(p.hand));
     this.addLog(`— Manche ${this.round} —`);
@@ -146,17 +217,19 @@ class Game {
     if (ranking.length >= 3) {
       const rn = roleNames(ranking.length);
       ranking.forEach((id, i) => (this.roles[id] = rn[i]));
+      this.players.forEach((p) => { if (!this.roles[p.id]) this.roles[p.id] = 'Neutre'; });
     }
 
     if (ranking.length >= 3) {
       const n = ranking.length;
       const pres = ranking[0], tdc = ranking[n - 1];
-      this.forceGive(tdc, pres, 2);
-      this.pending[pres] = { to: tdc, n: 2 };
+      // chacun donne lui-même : lépreux/gueux leurs meilleures cartes, roi/prince celles de leur choix
+      this.pending[tdc] = { to: pres, n: 2, best: true };
+      this.pending[pres] = { to: tdc, n: 2, best: false };
       if (n >= 4) {
         const vp = ranking[1], vtdc = ranking[n - 2];
-        this.forceGive(vtdc, vp, 1);
-        this.pending[vp] = { to: vtdc, n: 1 };
+        this.pending[vtdc] = { to: vp, n: 1, best: true };
+        this.pending[vp] = { to: vtdc, n: 1, best: false };
       }
       this.starter = tdc;
       this.phase = 'exchange';
@@ -187,6 +260,11 @@ class Game {
     const cards = ids.map((id) => p.hand.find((c) => c.id === id));
     if (cards.some((c) => !c)) throw new GameError('Carte introuvable');
     if (cards.some((c) => c.r === JOKER)) throw new GameError('Les jokers ne se donnent pas');
+    if (pend.best) {
+      const top = p.hand.filter((c) => c.r !== JOKER).map((c) => c.r).sort((a, b) => b - a).slice(0, pend.n);
+      const given = cards.map((c) => c.r).sort((a, b) => b - a);
+      if (top.join() !== given.join()) throw new GameError(pend.n > 1 ? `Tu dois donner tes ${pend.n} meilleures cartes` : 'Tu dois donner ta meilleure carte');
+    }
     const to = this.byId(pend.to);
     p.hand = p.hand.filter((c) => !cards.includes(c));
     to.hand.push(...cards);
@@ -194,6 +272,18 @@ class Game {
     this.received[to.id] = cards.map((c) => c.id);
     delete this.pending[p.id];
     this.addLog(`${p.name} donne ${pend.n} carte${pend.n > 1 ? 's' : ''} à ${to.name}`);
+    const role = this.roles[p.id];
+    const PH = {
+      'Lépreux': ['Veuillez accepter cette offrande, mon Roi.', 'Pitié mon Roi, prenez mes plus belles cartes…', 'Voici mes trésors, ô grand Roi.'],
+      'Gueux': ['Voici mon humble offrande, mon Prince.', 'Pour vous, mon Prince…'],
+      'Roi': ['Tiens, lépreux.', 'Tiens lépreux, et estime-toi heureux.', 'Ramasse ça, lépreux.'],
+      'Prince': ['Tenez, gueux.', 'Tenez gueux, ne me remerciez pas.'],
+    }[role];
+    if (PH) {
+      const ICON = { 'Lépreux': '🧟', 'Gueux': '🧎', 'Roi': '🫅', 'Prince': '🤴' }[role];
+      this.announces.push({ id: ++this.annSeq, t: Date.now(), who: `${ICON} ${p.name} (${role}) à ${to.name}`, text: `« ${PH[Math.floor(Math.random() * PH.length)]} »` });
+      if (this.announces.length > 10) this.announces.shift();
+    }
     if (!Object.keys(this.pending).length) {
       this.addLog(`${this.name(this.starter)} (lépreux) commence`);
       this.beginPlay();
@@ -202,7 +292,8 @@ class Game {
 
   beginPlay() {
     this.phase = 'playing';
-    this.turn = this.starter;
+    const st = this.byId(this.starter);
+    this.turn = st && st.hand.length ? st.id : (this.active()[0] || {}).id || null;
   }
 
   // ---------- force des cartes (révolution = ordre inversé) ----------
@@ -443,7 +534,9 @@ class Game {
     const t = this.byId(targetId);
     if (!t) throw new GameError('Joueur introuvable');
     if (this.phase === 'exchange' && this.pending[t.id]) {
-      const low = t.hand.filter((c) => c.r !== JOKER).slice(0, this.pending[t.id].n);
+      const pend = this.pending[t.id];
+      const nj = t.hand.filter((c) => c.r !== JOKER);
+      const low = pend.best ? nj.slice(-pend.n) : nj.slice(0, pend.n);
       return this.giveBack(t, low.map((c) => c.id));
     }
     if (this.phase !== 'playing' || this.turn !== t.id) throw new GameError("Ce n'est pas à ce joueur");
@@ -467,6 +560,8 @@ class Game {
       revolution: this.revolution,
       best: this.best(),
       emotes: this.emotes.filter((x) => Date.now() - x.t < 5000),
+      announces: this.announces.filter((x) => Date.now() - x.t < 10000),
+      requests: this.requests.map((r) => ({ id: r.id, name: r.name })),
       players: this.players.map((p) => ({
         id: p.id,
         name: p.name,
@@ -479,6 +574,7 @@ class Game {
         place: this.finished.includes(p.id) ? this.finished.indexOf(p.id) + 1 : null,
         bad: this.bad.includes(p.id),
         doomed: this.doomed.includes(p.id),
+        spec: !!p.spec,
         tally: this.tally[p.id],
       })),
       turn: this.turn,
@@ -491,7 +587,7 @@ class Game {
         lastPid: top ? top.pid : null,
       },
       lastTrick: this.lastTrick ? { winner: this.lastTrick.winner, reason: this.lastTrick.reason, plays: this.lastTrick.plays.slice(-5).map((x) => ({ name: x.name, cards: x.cards, rank: x.rank, n: x.n })) } : null,
-      pending: Object.entries(this.pending).map(([id, v]) => ({ id, name: this.name(id), to: v.to, toName: this.name(v.to), n: v.n })),
+      pending: Object.entries(this.pending).map(([id, v]) => ({ id, name: this.name(id), to: v.to, toName: this.name(v.to), n: v.n, best: !!v.best })),
       results: this.results,
       log: this.log.slice(-40),
     };

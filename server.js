@@ -17,8 +17,9 @@ function newCode() {
 
 function broadcast(room) {
   for (const cl of room.clients) {
-    const me = room.game.byId(cl.pid);
-    cl.res.write(`data: ${JSON.stringify(room.game.view(me))}\n\n`);
+    const g = room.game, me = g.byId(cl.pid);
+    const rq = !me && g.requests.find((r) => r.id === cl.pid);
+    cl.res.write(`data: ${JSON.stringify(rq ? g.requestView(rq) : g.view(me))}\n\n`);
   }
 }
 
@@ -64,7 +65,8 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && url.pathname === '/events') {
     const room = rooms.get((url.searchParams.get('room') || '').toUpperCase());
-    const me = room && room.game.byToken(url.searchParams.get('token'));
+    const tk = url.searchParams.get('token');
+    const me = room && (room.game.byToken(tk) || room.game.reqByToken(tk));
     if (!me) return send(res, 404, { error: 'Partie introuvable' });
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write('retry: 2000\n\n');
@@ -76,7 +78,7 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => {
       clearInterval(ping);
       room.clients.delete(cl);
-      const p = room.game.byId(me.id);
+      const p = room.game.byId(me.id) || room.game.requests.find((r) => r.id === me.id);
       if (p) p.connected = Math.max(0, p.connected - 1);
       room.game.lastActivity = Date.now();
       broadcast(room);
@@ -101,9 +103,15 @@ const server = http.createServer(async (req, res) => {
       const g = room.game;
       g.lastActivity = Date.now();
       if (action === 'join') {
-        const p = g.addPlayer(body.name);
+        const { p, pending } = g.join(body.name);
         broadcast(room);
-        return send(res, 200, { room: g.code, token: p.token });
+        return send(res, 200, { room: g.code, token: p.token, pending });
+      }
+      const rq = g.reqByToken(body.token);
+      if (rq && action === 'leave') {
+        g.requests = g.requests.filter((r) => r !== rq);
+        broadcast(room);
+        return send(res, 200, { ok: true });
       }
       const me = g.byToken(body.token);
       if (!me) throw new GameError('Session expirée, rejoins à nouveau');
@@ -117,7 +125,8 @@ const server = http.createServer(async (req, res) => {
         case 'give': g.giveBack(me, body.cards); break;
         case 'auto': g.autoAct(me, body.target); break;
         case 'leave': g.removePlayer(me.id, me); break;
-        case 'kick': g.removePlayer(body.target, me); break;
+        case 'kick': if (!g.refuse(me, body.target)) g.removePlayer(body.target, me); break;
+        case 'accept': g.accept(me, body.target); break;
         default: throw new GameError('Action inconnue');
       }
       g.version++;

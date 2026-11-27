@@ -138,6 +138,16 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
 .cb{position:fixed;border-radius:8px;border:3px solid #fbf8f1;background:repeating-linear-gradient(45deg,#8a2433 0 6px,#5e1520 6px 12px);box-shadow:0 3px 8px rgba(0,0,0,.4)}
 .dealtxt{position:fixed;left:0;right:0;text-align:center;font-family:Georgia,serif;color:var(--gold2);font-size:18px;letter-spacing:.1em}
 
+.reqbar{display:flex;flex-direction:column;gap:6px;padding:0 12px 6px}
+.req{display:flex;align-items:center;gap:8px;background:rgba(226,184,74,.14);border:1px solid var(--gold);border-radius:10px;padding:7px 10px;font-size:13px}
+.req span{flex:1}
+.req button{border-radius:8px;padding:5px 10px;font-size:13px;font-weight:700}
+.ok{background:#16a34a;color:#fff}.no{background:#7a1f2b;color:#fff}
+.kx{margin-left:auto;font-size:13px;padding:0 0 0 6px}
+.sect{margin-top:14px;margin-bottom:6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+#announce{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:46;width:max-content;max-width:88vw;text-align:center;font-family:Georgia,serif;font-size:19px;line-height:1.35;color:#fff;background:linear-gradient(180deg,rgba(40,20,4,.96),rgba(20,10,2,.96));border:2px solid var(--gold);border-radius:14px;padding:14px 18px;box-shadow:0 10px 40px rgba(0,0,0,.5);pointer-events:none;opacity:0;transition:opacity .25s,transform .25s}
+#announce.show{opacity:1;transform:translateX(-50%) translateY(-6px)}
+#announce small{display:block;font-family:ui-sans-serif,system-ui,sans-serif;font-size:12px;color:var(--gold2);margin-bottom:4px;letter-spacing:.05em}
 .emo{display:flex;gap:4px;justify-content:center;padding:4px 12px 6px;flex-wrap:wrap}
 .emo button{font-size:21px;background:rgba(0,0,0,.25);border-radius:9px;padding:3px 5px}
 .float{position:fixed;z-index:45;font-size:34px;pointer-events:none;animation:floatup 2.2s ease-out forwards}
@@ -211,17 +221,29 @@ body.myturn .hand{filter:drop-shadow(0 0 10px rgba(245,215,126,.35))}
   </div>
 </div>
 
+<!-- Attente d'acceptation -->
+<div id="wait" class="screen hidden">
+  <div class="box" style="text-align:center">
+    <div style="font-size:46px">🙋</div>
+    <h2 class="serif" style="color:var(--gold);margin:8px 0">Demande envoyée</h2>
+    <p class="hint" id="waitTxt">En attente que l'hôte t'accepte…</p>
+    <button class="btn ghost wide" style="margin-top:16px" id="waitCancel">Annuler</button>
+  </div>
+</div>
+
 <!-- Partie -->
 <div id="game" class="hidden">
   <div class="top">
     <div class="t">PRÉSIDENT</div>
     <div class="meta" id="gMeta"></div>
-    <button class="ib" id="shareBtn2">Inviter</button>
+    <button class="ib" id="homeBtn" title="Quitter la table">🏠</button>
+    <button class="ib" id="shareBtn2" title="Inviter">📨</button>
     <button class="ib" id="emoBtn" title="Réactions">😀</button>
     <button class="ib" id="sndBtn" title="Son">🔊</button>
     <button class="ib" id="logBtn" title="Historique et règles">📜</button>
   </div>
   <div id="emoPanel" class="emo hidden"></div>
+  <div id="reqBar" class="reqbar hidden"></div>
   <div class="seats" id="seats"></div>
   <div class="table" id="table"></div>
   <div class="status" id="status"></div>
@@ -238,8 +260,10 @@ body.myturn .hand{filter:drop-shadow(0 0 10px rgba(245,215,126,.35))}
   <div class="box">
     <h2>Fin de la manche</h2>
     <ul class="rank" id="rList"></ul>
+    <div id="rMembers"></div>
     <button class="btn gold wide" style="margin-top:14px" id="nextBtn">Manche suivante</button>
     <p class="hint" id="rHint"></p>
+    <button class="btn ghost wide" style="margin-top:8px;font-size:13px;padding:9px" id="rLeave">🏠 Quitter la table</button>
   </div>
 </div>
 
@@ -253,6 +277,7 @@ body.myturn .hand{filter:drop-shadow(0 0 10px rgba(245,215,126,.35))}
   <ol id="logList"></ol>
 </aside>
 <div id="toast"></div>
+<div id="announce"></div>
 
 <script>
 'use strict';
@@ -260,7 +285,7 @@ const LABELS=['3','4','5','6','7','8','9','10','V','D','R','A','2','★'];
 const NAMES=['3','4','5','6','7','8','9','10','Valet','Dame','Roi','As','2','Joker'];
 const SUIT={S:'♠',H:'♥',D:'♦',C:'♣'};
 const COMBO=['simple','double','triple','carré'];
-const ROLE_ICON={'Roi':'🫅','Prince':'🤴','Cardinal':'🧑‍⚖️','Évêque':'🧙‍♂️','Prêtre':'😇','Moine':'🧘','Gueux':'🧎','Lépreux':'🧟'};
+const ROLE_ICON={'Roi':'🫅','Prince':'🤴','Cardinal':'🧑‍⚖️','Évêque':'🧙‍♂️','Prêtre':'😇','Moine':'🧘','Gueux':'🧎','Lépreux':'🧟','Neutre':'😐'};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -334,7 +359,14 @@ $('#shareBtn').onclick=invite;$('#shareBtn2').onclick=invite;
 $('#startBtn').onclick=()=>act('start');
 $('#nextBtn').onclick=()=>act('start');
 $('#lJokers').onchange=e=>act('option',{key:'jokers',value:e.target.checked});
-$('#leaveBtn').onclick=async()=>{await act('leave');if(es)es.close();es=null;saveSession(null);S=null;history.replaceState(null,'','/');show('home')};
+async function leaveTable(){await act('leave');if(es)es.close();es=null;saveSession(null);S=null;history.replaceState(null,'','/');document.body.classList.remove('rev','myturn');$('#results').classList.add('hidden');show('home')}
+$('#leaveBtn').onclick=leaveTable;
+$('#rLeave').onclick=leaveTable;
+$('#waitCancel').onclick=leaveTable;
+$('#homeBtn').onclick=()=>{
+  const inRound=S&&S.me&&(S.phase==='playing'||S.phase==='exchange')&&S.me.hand.length;
+  if(confirm(inRound?'Quitter la partie en cours ? Tes cartes seront défaussées.':'Quitter la table ?'))leaveTable();
+};
 
 // ---------- jeu ----------
 $('#playBtn').onclick=()=>{
@@ -356,7 +388,7 @@ let muted=false;try{muted=localStorage.getItem('president_mute')==='1'}catch(e){
 const setSnd=()=>{$('#sndBtn').textContent=muted?'🔇':'🔊'};setSnd();
 $('#sndBtn').onclick=()=>{muted=!muted;try{localStorage.setItem('president_mute',muted?'1':'0')}catch(e){}setSnd();if(!muted)beep('turn')};
 
-function show(id){['home','lobby','game'].forEach(x=>$('#'+x).classList.toggle('hidden',x!==id))}
+function show(id){['home','lobby','wait','game'].forEach(x=>$('#'+x).classList.toggle('hidden',x!==id))}
 
 function cardHTML(c,cls=''){
   if(c.r===13) return `<div class="card jk ${cls}" data-id="${c.id}"><div class="c2"><span>★</span>JOKER</div></div>`;
@@ -367,8 +399,9 @@ function comboName(rank,n){return rank===13?(n===1?'Joker':n+' jokers'):`${COMBO
 
 function render(){
   if(!S)return;
-  if(!S.me){ // exclu de la table
-    if(es)es.close();es=null;saveSession(null);show('home');$('#homeMsg').textContent='Tu as quitté la table.';return;
+  if(S.waiting){show('wait');$('#waitTxt').textContent=`${S.name}, en attente que l'hôte t'accepte à la table ${S.code}…`;return;}
+  if(!S.me){ // exclu, refusé ou parti
+    if(es)es.close();es=null;saveSession(null);show('home');document.body.classList.remove('rev','myturn');$('#results').classList.add('hidden');$('#homeMsg').textContent="Tu n'es plus à la table.";return;
   }
   // nettoyer la sélection (cartes plus en main)
   const handIds=new Set(S.me.hand.map(c=>c.id));
@@ -409,7 +442,8 @@ function renderGame(){
   // sièges
   $('#seats').innerHTML=S.players.map(p=>{
     let st='';
-    if(p.doomed) st='<span class="st">🧟 lépreux</span>';
+    if(p.spec) st='<span class="st">👀 prochaine manche</span>';
+    else if(p.doomed) st='<span class="st">🧟 lépreux</span>';
     else if(p.bad) st='<span class="st">fini sur 2/joker</span>';
     else if(p.place) st=`<span class="st w">${p.place}${p.place===1?'er':'e'}</span>`;
     else if(S.phase==='playing'&&p.out) st='<span class="st p">passe</span>';
@@ -418,11 +452,17 @@ function renderGame(){
     const auto=me.host&&!p.connected&&((S.turn===p.id&&S.phase==='playing')||(S.phase==='exchange'&&S.pending.some(x=>x.id===p.id)))
       ?`<button class="autob" data-auto="${p.id}">Jouer à sa place</button>`:'';
     return `<div class="seat ${p.id===S.turn&&S.phase==='playing'?'turn':''} ${p.id===me.id?'me':''} ${(p.place||p.bad)?'done':''}">
-      <div class="sn"><span class="dot ${p.connected?'':'off'}"></span>${esc(p.name)}</div>
+      <div class="sn"><span class="dot ${p.connected?'':'off'}"></span>${esc(p.name)}${me.host&&p.id!==me.id?`<button class="x kx" data-kick="${p.id}" title="Exclure">✕</button>`:''}</div>
       <div class="sr">${role||'&nbsp;'}</div>
       <div class="sc"><span class="mini"></span>${p.count} ${st}</div>${auto}</div>`;
   }).join('');
   $('#seats').querySelectorAll('[data-auto]').forEach(b=>b.onclick=()=>act('auto',{target:b.dataset.auto}));
+  $('#seats').querySelectorAll('[data-kick]').forEach(b=>b.onclick=e=>{e.stopPropagation();const n=S.players.find(p=>p.id===b.dataset.kick);if(n&&confirm(`Exclure ${n.name} de la table ?`))act('kick',{target:b.dataset.kick})});
+  const rb=$('#reqBar'),rqs=me.host&&S.phase!=='results'?(S.requests||[]):[];
+  rb.classList.toggle('hidden',!rqs.length);
+  rb.innerHTML=rqs.map(r=>`<div class="req"><span>🙋 <b>${esc(r.name)}</b> veut rejoindre</span><button class="ok" data-acc="${r.id}">Accepter</button><button class="no" data-ref="${r.id}">Refuser</button></div>`).join('');
+  rb.querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>act('accept',{target:b.dataset.acc}));
+  rb.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>act('kick',{target:b.dataset.ref}));
   const cur=$('#seats .turn'); if(cur) cur.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'});
 
   // tapis
@@ -430,7 +470,9 @@ function renderGame(){
   if(S.phase==='exchange'){
     const mine=S.pending.find(x=>x.id===me.id);
     h+=`<div class="exch">${mine
-      ?`Tu es <b>${esc(S.players.find(p=>p.id===me.id).role||'')}</b> : choisis <b>${mine.n} carte${mine.n>1?'s':''}</b> à donner à <b>${esc(mine.toName)}</b>`
+      ?(mine.best
+        ?`Tu es <b>${esc(S.players.find(p=>p.id===me.id).role||'')}</b> : donne ${mine.n>1?`tes <b>${mine.n} meilleures cartes</b>`:'ta <b>meilleure carte</b>'} à <b>${esc(mine.toName)}</b>`
+        :`Tu es <b>${esc(S.players.find(p=>p.id===me.id).role||'')}</b> : choisis <b>${mine.n} carte${mine.n>1?'s':''}</b> à donner à <b>${esc(mine.toName)}</b>`)
       :`Échange des cartes en cours… (${S.pending.map(x=>esc(x.name)).join(', ')})`}</div>`;
   }
   if(S.revolution&&S.phase==='playing') h+='<div class="revchip">🔄 RÉVOLUTION · 3 &gt; … &gt; 2</div>';
@@ -463,6 +505,7 @@ function renderGame(){
     } else if(turnP) s=`Au tour de ${turnP.name}…`;
     if(!me.hand.length) s=S.players.find(p=>p.id===me.id).bad?'Tu as fini sur un 2 ou un joker… lépreux ! 🧟':'Tu as fini, bien joué ! 🎉';
   }
+  if(S.players.find(p=>p.id===me.id)?.spec) s='👀 Tu joueras la prochaine manche (en Neutre)';
   $('#status').textContent=s;$('#status').classList.toggle('mine',mine);
 
   // main
@@ -472,10 +515,14 @@ function renderGame(){
   hand.classList.remove('pop');
   if(popPending&&!dealing){popPending=false;void hand.offsetWidth;hand.classList.add('pop');}
   const okR=myTurn?playableRanks():null;
+  const myEx=S.phase==='exchange'?S.pending.find(x=>x.id===me.id):null;
+  let exOk=null;
+  if(myEx){const rs=me.hand.filter(c=>c.r!==13).map(c=>c.r).sort((a,b)=>b-a);const th=rs[myEx.n-1];exOk=c=>c.r!==13&&(!myEx.best||c.r>=th);}
   hand.querySelectorAll('.card').forEach((el,i)=>{
     const c=me.hand[i];
     el.style.setProperty('--i',i);
     if(okR&&!okR.has(c.r)) el.classList.add('dim');
+    if(exOk&&!exOk(c)) el.classList.add('dim');
     el.onclick=()=>{
       tapCard(c);
       hand.querySelectorAll('.card').forEach(x=>x.classList.toggle('sel',sel.has(x.dataset.id)));
@@ -518,11 +565,20 @@ function renderResults(){
   $('#rList').innerHTML=S.results.map((r,i)=>{
     const p=S.players.find(x=>x.id===r.id);
     const tl=p?`🫅${p.tally.pres} · 🧟${p.tally.tdc}`:'';
-    return `<li><span class="pos">${i+1}</span><span class="nm">${esc(r.name)}</span><span class="rl">${ROLE_ICON[r.role]||''} ${r.role}${r.bad?' (2/joker)':''}${r.doomed?' (a joué sur le Roi)':''}</span><span class="tl">${tl}</span></li>`;
+    const k=me.host&&p&&r.id!==me.id?`<button class="x" data-kick="${r.id}" title="Exclure">✕</button>`:'';
+    return `<li><span class="pos">${i+1}</span><span class="nm">${esc(r.name)}${p?'':' <small style="color:var(--mute)">(parti)</small>'}</span><span class="rl">${ROLE_ICON[r.role]||''} ${r.role}${r.bad?' (2/joker)':''}${r.doomed?' (a joué sur le Roi)':''}</span><span class="tl">${tl}</span>${k}</li>`;
   }).join('');
+  const ranked=new Set(S.results.map(r=>r.id));
+  const extra=S.players.filter(p=>!ranked.has(p.id)),rqs=S.requests||[];
+  let m='';
+  if(extra.length) m+=`<div class="sect">Nouveaux à la table (Neutres)</div><ul class="rank">${extra.map(p=>`<li><span class="nm">${esc(p.name)}</span><span class="rl">😐 Neutre</span>${me.host&&p.id!==me.id?`<button class="x" data-kick="${p.id}" title="Exclure">✕</button>`:''}</li>`).join('')}</ul>`;
+  if(rqs.length) m+=`<div class="sect">Demandes pour rejoindre</div>`+rqs.map(r=>`<div class="req" style="margin-top:6px"><span>🙋 <b>${esc(r.name)}</b></span>${me.host?`<button class="ok" data-acc="${r.id}">Accepter</button><button class="no" data-kick="${r.id}">Refuser</button>`:''}</div>`).join('');
+  $('#rMembers').innerHTML=m;
+  $('#results').querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>act('kick',{target:b.dataset.kick}));
+  $('#results').querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>act('accept',{target:b.dataset.acc}));
   $('#nextBtn').classList.toggle('hidden',!me.host);
   $('#nextBtn').disabled=S.players.length<3;
-  $('#rHint').textContent=me.host?"Les nouveaux joueurs peuvent rejoindre avant la prochaine manche.":"En attente que l'hôte relance…";
+  $('#rHint').textContent=me.host?"Vérifie qui est à la table, puis lance la manche suivante.":"En attente que l'hôte relance…";
 }
 
 // Pile : les coups s'empilent, ceux d'en dessous dépassent
@@ -623,12 +679,21 @@ function beep(kind){
     o.start(t0);o.stop(t+.02);
   }catch(e){}
 }
-let prev=null,lastEmo=0;
+let prev=null,lastEmo=0,lastAnn=0,annQ=[],annBusy=false;
+function nextAnn(){
+  const x=annQ.shift();
+  if(!x){annBusy=false;return}
+  annBusy=true;
+  const a=$('#announce');a.innerHTML=`<small>${esc(x.who)}</small>${esc(x.text)}`;a.classList.add('show');beep('card');
+  setTimeout(()=>{a.classList.remove('show');setTimeout(nextAnn,350)},2800);
+}
 function effects(){
   if(!S||!S.me)return;
   const p=prev;
   prev={turn:S.turn,plays:S.trick.plays.length,phase:S.phase};
   (S.emotes||[]).forEach(x=>{if(x.t<=lastEmo)return;lastEmo=x.t;floatEmo(x)});
+  (S.announces||[]).forEach(x=>{if(x.id<=lastAnn)return;lastAnn=x.id;annQ.push(x)});
+  if(annQ.length&&!annBusy)nextAnn();
   if(!p)return;
   if(S.phase==='playing'&&S.turn===S.me.id&&p.turn!==S.me.id){beep('turn');try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}}
   else if(S.trick.plays.length>p.plays) beep('card');
