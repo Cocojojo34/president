@@ -95,6 +95,7 @@ const server = http.createServer(async (req, res) => {
         case 'option': g.setOption(me, body.key, body.value); break;
         case 'play': g.play(me, body.cards); break;
         case 'pass': g.pass(me); break;
+        case 'cut': g.play(me, body.cards, true); break;
         case 'give': g.giveBack(me, body.cards); break;
         case 'auto': g.autoAct(me, body.target); break;
         case 'leave': g.removePlayer(me.id, me); break;

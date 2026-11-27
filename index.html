@@ -37,6 +37,8 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
 .gold{background:linear-gradient(180deg,var(--gold2),var(--gold));color:#2a1d00;box-shadow:0 3px 0 #9a7a22}
 .ghost{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line)}
 .danger{background:#7a1f2b;color:#fff}
+.cut{background:linear-gradient(180deg,#e0475c,#a3182c);color:#fff;box-shadow:0 3px 0 #5e0f1b;animation:pulse .8s infinite alternate}
+@keyframes pulse{to{filter:brightness(1.25)}}
 .wide{width:100%}
 .row{display:flex;gap:10px;align-items:center}
 .sep{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;margin:20px 0 4px}
@@ -207,6 +209,7 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
   <div class="status" id="status"></div>
   <div class="handwrap"><div class="hand" id="hand"></div></div>
   <div class="actions">
+    <button class="btn cut hidden" id="cutBtn">✂️ Couper</button>
     <button class="btn ghost" id="passBtn">Passer</button>
     <button class="btn gold" id="playBtn">Jouer</button>
   </div>
@@ -227,7 +230,7 @@ label.f{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08
   <div class="rules">
     3 &lt; 4 … &lt; As &lt; 2 &lt; Joker seul. Simple sur simple, double sur double, triple sur triple.
     Même valeur = « … ou ta gueule » pour le joueur suivant seulement : s'il passe, le suivant rejoue normalement. Carré fermé, 2 ou joker seul = pli coupé, le poseur rejoue.
-    Fermer un carré : plus de cartes que le coup d'avant OK, jamais moins. Finir sur un 2 ou un joker = lépreux.<br>🫅 Roi · 🤴 Prince · 😇 Clergé · 🧎 Gueux · 🧟 Lépreux.
+    Fermer un carré : plus de cartes que le coup d'avant OK, jamais moins. Finir sur un 2 ou un joker = lépreux. ✂️ Couper : si tu as de quoi fermer le carré, tu peux le faire même hors de ton tour. Quand le Roi pose sa dernière carte, le suivant doit passer (et relance) : s'il joue dessus, il finit Lépreux.<br>🫅 Roi · 🤴 Prince · 😇 Clergé · 🧎 Gueux · 🧟 Lépreux.
   </div>
   <ol id="logList"></ol>
 </aside>
@@ -323,6 +326,7 @@ $('#playBtn').onclick=()=>{
   act('play',{cards:ids});sel.clear();
 };
 $('#passBtn').onclick=()=>{sel.clear();act('pass')};
+$('#cutBtn').onclick=()=>{const ids=cutCards();if(ids){sel.clear();act('cut',{cards:ids})}};
 $('#logBtn').onclick=()=>$('#log').classList.add('open');
 $('#logClose').onclick=()=>$('#log').classList.remove('open');
 
@@ -376,7 +380,8 @@ function renderGame(){
   // sièges
   $('#seats').innerHTML=S.players.map(p=>{
     let st='';
-    if(p.bad) st='<span class="st">fini sur 2/joker</span>';
+    if(p.doomed) st='<span class="st">🧟 lépreux</span>';
+    else if(p.bad) st='<span class="st">fini sur 2/joker</span>';
     else if(p.place) st=`<span class="st w">${p.place}${p.place===1?'er':'e'}</span>`;
     else if(S.phase==='playing'&&p.out) st='<span class="st p">passe</span>';
     else if(S.phase==='playing'&&p.passed) st='<span class="st p">se couche</span>';
@@ -399,7 +404,8 @@ function renderGame(){
       ?`Tu es <b>${esc(S.players.find(p=>p.id===me.id).role||'')}</b> : choisis <b>${mine.n} carte${mine.n>1?'s':''}</b> à donner à <b>${esc(mine.toName)}</b>`
       :`Échange des cartes en cours… (${S.pending.map(x=>esc(x.name)).join(', ')})`}</div>`;
   }
-  if(t.forced!==null && S.phase==='playing') h+=`<div class="banner">${esc(t.forcedName)} ou ta gueule !</div>`;
+  if(t.trapFor&&S.phase==='playing') h+='<div class="banner">👑 Dernière carte du Roi !</div>';
+  else if(t.forced!==null && S.phase==='playing') h+=`<div class="banner">${esc(t.forcedName)} ou ta gueule !</div>`;
   if(t.plays.length){
     const top=t.plays[t.plays.length-1];
     const key=S.round+':'+t.plays.length+':'+top.cards.map(c=>c.id).join();
@@ -409,7 +415,7 @@ function renderGame(){
   } else if(S.phase==='playing'){
     const lt=S.lastTrick;
     if(lt){
-      const why={carre:'Carré fermé !',two:'Un 2 coupe le pli !',joker:'Joker !',pass:'Tout le monde passe.'}[lt.reason];
+      const why={carre:'Carré fermé !',two:'Un 2 coupe le pli !',joker:'Joker !',pass:'Tout le monde passe.',roi:'Nouveau pli !'}[lt.reason];
       if(lt.plays&&lt.plays.length&&lt.plays[0].n) h+=stackHTML(lt.plays,false,true);
       h+=`<div class="empty"><b>${why}</b><br>${esc(lt.winner)} ramasse le pli</div>`;
     } else h+=`<div class="empty">Le tapis est vide</div>`;
@@ -421,7 +427,8 @@ function renderGame(){
   if(S.phase==='playing'){
     if(myTurn){
       mine=true;
-      if(!t.plays.length) s='À toi de commencer le pli';
+      if(t.trapFor===me.id) s='👑 Dernière carte du Roi : passe pour relancer (si tu joues dessus → Lépreux !)';
+      else if(!t.plays.length) s='À toi de commencer le pli';
       else if(t.forced!==null) s=`${t.forcedName} ou ta gueule : pose un ${t.forcedName} ou passe`;
       else {const top=t.plays[t.plays.length-1]; s=`À toi : ${COMBO[t.need-1]} de ${NAMES[top.rank]} ou plus fort`;}
     } else if(turnP) s=`Au tour de ${turnP.name}…`;
@@ -451,7 +458,10 @@ function renderGame(){
 }
 
 function updateButtons(){
-  const me=S.me, pb=$('#playBtn'), xb=$('#passBtn');
+  const me=S.me, pb=$('#playBtn'), xb=$('#passBtn'), cb=$('#cutBtn');
+  const cc=cutCards();
+  cb.classList.toggle('hidden',!cc);
+  if(cc) cb.textContent="✂️ Couper";
   if(S.phase==='exchange'){
     const mine=S.pending.find(x=>x.id===me.id);
     xb.classList.add('hidden');
@@ -479,7 +489,7 @@ function renderResults(){
   $('#rList').innerHTML=S.results.map((r,i)=>{
     const p=S.players.find(x=>x.id===r.id);
     const tl=p?`🫅${p.tally.pres} · 🧟${p.tally.tdc}`:'';
-    return `<li><span class="pos">${i+1}</span><span class="nm">${esc(r.name)}</span><span class="rl">${ROLE_ICON[r.role]||''} ${r.role}${r.bad?' (2/joker)':''}</span><span class="tl">${tl}</span></li>`;
+    return `<li><span class="pos">${i+1}</span><span class="nm">${esc(r.name)}</span><span class="rl">${ROLE_ICON[r.role]||''} ${r.role}${r.bad?' (2/joker)':''}${r.doomed?' (a joué sur le Roi)':''}</span><span class="tl">${tl}</span></li>`;
   }).join('');
   $('#nextBtn').classList.toggle('hidden',!me.host);
   $('#nextBtn').disabled=S.players.length<3;
@@ -535,6 +545,17 @@ function tapCard(c){
   const pick=[c,...nat.filter(x=>x.id!==c.id)].slice(0,k);
   if(pick.length<k) pick.push(...jk.slice(0,k-pick.length));
   pick.forEach(x=>sel.add(x.id));
+}
+
+// Cartes pour fermer le carré hors de son tour (bouton Couper)
+function cutCards(){
+  if(!S||S.phase!=='playing'||!S.me.hand.length)return null;
+  const t=S.trick,top=t.plays[t.plays.length-1];
+  if(!top||top.rank>=12||t.lastPid===S.me.id)return null;
+  const k=Math.max(top.n,4-t.streak);if(k>3)return null;
+  const nat=S.me.hand.filter(c=>c.r===top.rank),jk=S.me.hand.filter(c=>c.r===13);
+  if(!nat.length||nat.length+jk.length<k)return null;
+  return [...nat,...jk].slice(0,k).map(c=>c.id);
 }
 
 // Animation mélange + distribution (en accéléré)

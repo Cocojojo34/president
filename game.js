@@ -61,10 +61,11 @@ class Game {
   }
 
   resetRoundState() {
-    this.trick = { plays: [], out: new Set(), passed: new Set(), lastPlayer: null, forcedOff: false };
+    this.trick = { plays: [], out: new Set(), passed: new Set(), lastPlayer: null, forcedOff: false, trap: null };
     this.lastTrick = null;
     this.finished = [];
     this.bad = [];
+    this.doomed = []; // ont joué sur la dernière carte du Roi
     this.turn = null;
     this.pending = {}; // id -> { to, n }
     this.received = {}; // id -> [cardIds] reçus lors de l'échange
@@ -221,9 +222,10 @@ class Game {
     return a.rank === b.rank && a.rank < TWO ? a.rank : null;
   }
 
-  checkPlay(p, ids) {
+  checkPlay(p, ids, cut = false) {
     if (this.phase !== 'playing') throw new GameError('Pas de manche en cours');
-    if (this.turn !== p.id) throw new GameError("Ce n'est pas ton tour");
+    if (!cut && this.turn !== p.id) throw new GameError("Ce n'est pas ton tour");
+    if (cut && !p.hand.length) throw new GameError("Tu n'as plus de cartes");
     ids = [...new Set(ids || [])];
     const cards = ids.map((id) => p.hand.find((c) => c.id === id));
     if (cards.some((c) => !c)) throw new GameError('Carte introuvable');
@@ -237,6 +239,11 @@ class Game {
     if (top) {
       const streak = this.streak();
       closing = rank === top.rank && rank < TWO && n >= top.n && streak + n >= 4;
+      if (cut) {
+        if (top.pid === p.id) throw new GameError('Tu ne peux pas couper ton propre coup');
+        if (!closing) throw new GameError('Ces cartes ne ferment pas le carré');
+        return { cards, n, rank, closing };
+      }
       const forced = this.forcedRank();
       if (forced !== null) {
         if (rank !== forced) throw new GameError(`${NAMES[forced]} ou ta gueule ! Pose un ${NAMES[forced]} ou passe`);
@@ -249,11 +256,17 @@ class Game {
         if (rank < top.rank) throw new GameError(`Il faut ${NAMES[top.rank]} ou plus fort`);
       }
     }
+    if (cut) throw new GameError('Rien à couper');
     return { cards, n, rank, closing };
   }
 
-  play(p, ids) {
-    const { cards, n, rank } = this.checkPlay(p, ids);
+  play(p, ids, outOfTurn = false) {
+    const { cards, n, rank } = this.checkPlay(p, ids, outOfTurn);
+    if (this.trick.trap) {
+      this.trick.trap = null;
+      if (!this.doomed.includes(p.id)) this.doomed.push(p.id);
+      this.addLog(`${p.name} joue sur la dernière carte du Roi : direction lépreux !`);
+    }
     p.hand = p.hand.filter((c) => !cards.includes(c));
     const top = this.top();
     this.trick.plays.push({ pid: p.id, name: p.name, cards, rank, n });
@@ -267,30 +280,46 @@ class Game {
     const cut = rank >= TWO || carre;
     let what = `${COMBO[n - 1]} ${NAMES[rank]}`;
     if (rank === JOKER) what = n === 1 ? 'un Joker' : `${n} Jokers`;
-    let msg = `${p.name} pose ${what}`;
+    let msg = `${p.name} ${outOfTurn ? 'coupe avec' : 'pose'} ${what}`;
     if (carre) msg += ' — carré fermé !';
     else if (!cut && top && top.rank === rank) msg += ` — ${NAMES[rank]} ou ta gueule !`;
     this.addLog(msg);
 
-    if (!p.hand.length) {
+    let kingDone = false;
+    if (!p.hand.length && this.doomed.includes(p.id)) {
+      this.addLog(`${p.name} n'a plus de cartes mais reste lépreux`);
+    } else if (!p.hand.length) {
       const isBad = cards.some((c) => c.r >= TWO);
       if (isBad) {
         this.bad.push(p.id);
         this.addLog(`${p.name} finit sur ${rank === JOKER ? 'un joker' : 'un 2'} : direction lépreux !`);
       } else {
         this.finished.push(p.id);
+        kingDone = this.finished.length === 1;
         this.addLog(`${p.name} n'a plus de cartes (${this.finished.length}${this.finished.length === 1 ? 'er' : 'e'})`);
       }
     }
     if (this.checkGameOver()) return;
     if (cut) this.endTrick(p.id, carre ? 'carre' : rank === JOKER ? 'joker' : 'two');
-    else this.advance(p.id);
+    else {
+      this.advance(p.id);
+      // Le Roi vient de poser sa dernière carte : le suivant doit passer (et relance)
+      if (kingDone && this.trick.plays.length) {
+        this.trick.trap = { king: p.id, target: this.turn };
+        this.addLog(`${p.name} pose sa dernière carte : ${this.name(this.turn)} doit passer pour relancer`);
+      }
+    }
   }
 
   pass(p) {
     if (this.phase !== 'playing') throw new GameError('Pas de manche en cours');
     if (this.turn !== p.id) throw new GameError("Ce n'est pas ton tour");
     if (!this.trick.plays.length) throw new GameError('Tu commences le pli, tu dois jouer');
+    if (this.trick.trap && this.trick.trap.target === p.id) {
+      const king = this.trick.trap.king;
+      this.addLog(`${p.name} passe et relance un nouveau pli`);
+      return this.endTrick(king, 'roi', p.id);
+    }
     const forced = this.forcedRank();
     this.trick.passed.add(p.id);
     if (forced === null) this.trick.out.add(p.id);
@@ -306,10 +335,10 @@ class Game {
     this.turn = this.nextInSeat(fromId, cands).id;
   }
 
-  endTrick(winnerId, reason) {
+  endTrick(winnerId, reason, leaderId = null) {
     this.lastTrick = { plays: this.trick.plays, winner: this.name(winnerId), reason };
-    this.trick = { plays: [], out: new Set(), passed: new Set(), lastPlayer: null, forcedOff: false };
-    let leader = this.byId(winnerId);
+    this.trick = { plays: [], out: new Set(), passed: new Set(), lastPlayer: null, forcedOff: false, trap: null };
+    let leader = this.byId(leaderId || winnerId);
     if (!leader || !leader.hand.length) leader = this.nextInSeat(winnerId, this.active());
     this.turn = leader.id;
     if (reason === 'pass') this.addLog(`Tout le monde passe : ${this.name(winnerId)} ramasse`);
@@ -317,11 +346,11 @@ class Game {
   }
 
   checkGameOver() {
-    const act = this.active();
+    const act = this.active().filter((p) => !this.doomed.includes(p.id));
     if (act.length > 1) return false;
-    const ranking = [...this.finished, ...act.map((p) => p.id), ...[...this.bad].reverse()];
+    const ranking = [...this.finished, ...act.map((p) => p.id), ...[...this.bad].reverse(), ...this.doomed];
     const rn = roleNames(ranking.length);
-    this.results = ranking.map((id, i) => ({ id, name: this.name(id), role: rn[i], bad: this.bad.includes(id) }));
+    this.results = ranking.map((id, i) => ({ id, name: this.name(id), role: rn[i], bad: this.bad.includes(id), doomed: this.doomed.includes(id) }));
     if (ranking.length >= 3) {
       this.tally[ranking[0]].pres++;
       this.tally[ranking[ranking.length - 1]].tdc++;
@@ -329,7 +358,7 @@ class Game {
     this.prevRanking = ranking;
     this.phase = 'results';
     this.turn = null;
-    act.forEach((p) => (p.hand = []));
+    this.players.forEach((p) => (p.hand = []));
     this.addLog(`Manche terminée : ${this.results[0].name} est Roi !`);
     return true;
   }
@@ -372,6 +401,7 @@ class Game {
         passed: this.trick.passed.has(p.id),
         place: this.finished.includes(p.id) ? this.finished.indexOf(p.id) + 1 : null,
         bad: this.bad.includes(p.id),
+        doomed: this.doomed.includes(p.id),
         tally: this.tally[p.id],
       })),
       turn: this.turn,
@@ -381,6 +411,8 @@ class Game {
         forcedName: forced !== null ? NAMES[forced] : null,
         streak: this.streak(),
         need: top ? top.n : 0,
+        lastPid: top ? top.pid : null,
+        trapFor: this.trick.trap ? this.trick.trap.target : null,
       },
       lastTrick: this.lastTrick ? { winner: this.lastTrick.winner, reason: this.lastTrick.reason, plays: this.lastTrick.plays.slice(-5).map((x) => ({ name: x.name, cards: x.cards, rank: x.rank, n: x.n })) } : null,
       pending: Object.entries(this.pending).map(([id, v]) => ({ id, name: this.name(id), to: v.to, toName: this.name(v.to), n: v.n })),
