@@ -45,6 +45,19 @@ function roleNames(n) {
 
 class GameError extends Error {}
 
+// Apparence choisie dans le salon : peau, cheveux, t-shirt, coiffure, barbe
+const LOOK_MAX = { skin: 6, hair: 8, shirt: 10, style: 6 };
+function cleanLook(l) {
+  l = l && typeof l === 'object' ? l : {};
+  const o = {};
+  for (const [k, n] of Object.entries(LOOK_MAX)) {
+    const v = Number(l[k]);
+    o[k] = Number.isInteger(v) && v >= 0 && v < n ? v : Math.floor(Math.random() * n);
+  }
+  o.beard = !!l.beard;
+  return o;
+}
+
 class Game {
   constructor(code) {
     this.code = code;
@@ -87,13 +100,13 @@ class Game {
   reqByToken(t) { return this.requests.find((r) => r.token === t); }
   name(id) { const p = this.byId(id); return p ? p.name : '?'; }
 
-  addPlayer(name) {
+  addPlayer(name, look) {
     name = String(name || '').trim().slice(0, 16);
     if (!name) throw new GameError('Choisis un pseudo');
     if (this.phase === 'exchange' || this.phase === 'playing') throw new GameError('Partie en cours, attends la fin de la manche');
     if (this.players.length >= 8) throw new GameError('Table pleine (8 joueurs max)');
     if (this.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new GameError('Ce pseudo est déjà pris');
-    const p = { id: rid(6), token: rid(24), name, hand: [], host: this.players.length === 0, connected: 0 };
+    const p = { id: rid(6), token: rid(24), name, hand: [], host: this.players.length === 0, connected: 0, look: cleanLook(look), gaze: null };
     this.players.push(p);
     this.tally[p.id] = { pres: 0, tdc: 0 };
     this.addLog(`${name} rejoint la table`);
@@ -140,13 +153,13 @@ class Game {
   }
 
   // Rejoindre : direct avant la 1re manche, sinon demande à valider par l'hôte
-  join(name) {
-    if (this.round === 0 && this.phase === 'lobby') return { p: this.addPlayer(name), pending: false };
+  join(name, look) {
+    if (this.round === 0 && this.phase === 'lobby') return { p: this.addPlayer(name, look), pending: false };
     name = String(name || '').trim().slice(0, 16);
     if (!name) throw new GameError('Choisis un pseudo');
     if (this.players.length + this.requests.length >= 8) throw new GameError('Table pleine (8 joueurs max)');
     if ([...this.players, ...this.requests].some((x) => x.name.toLowerCase() === name.toLowerCase())) throw new GameError('Ce pseudo est déjà pris');
-    const r = { id: rid(6), token: rid(24), name, connected: 0 };
+    const r = { id: rid(6), token: rid(24), name, connected: 0, look: cleanLook(look) };
     this.requests.push(r);
     this.addLog(`${name} demande à rejoindre la table`);
     return { p: r, pending: true };
@@ -159,7 +172,7 @@ class Game {
     if (this.players.length >= 8) throw new GameError('Table pleine (8 joueurs max)');
     this.requests = this.requests.filter((x) => x !== r);
     const inRound = this.phase === 'exchange' || this.phase === 'playing';
-    this.players.push({ id: r.id, token: r.token, name: r.name, hand: [], host: false, connected: r.connected, spec: inRound });
+    this.players.push({ id: r.id, token: r.token, name: r.name, hand: [], host: false, connected: r.connected, spec: inRound, look: r.look || cleanLook(), gaze: null });
     this.tally[r.id] = { pres: 0, tdc: 0 };
     this.addLog(`${r.name} rejoint la table${inRound ? ' (jouera la prochaine manche en Neutre)' : ' (Neutre)'}`);
   }
@@ -563,6 +576,26 @@ class Game {
     if (this.throws.length > 20) this.throws.shift();
   }
 
+  setLook(p, look) { p.look = cleanLook(look); }
+
+  // Regard en direct (où le joueur tourne la tête), en radians
+  setGaze(p, y, x) {
+    const c = (v, m) => Math.max(-m, Math.min(m, Number(v) || 0));
+    p.gaze = { y: Math.round(c(y, 2.5) * 100) / 100, p: Math.round(c(x, 1.2) * 100) / 100 };
+    return p.gaze;
+  }
+
+  // Doigt d'honneur en regardant un joueur
+  gesture(p, targetId) {
+    const t = this.byId(targetId);
+    if (!t || t.id === p.id) throw new GameError('Cible invalide');
+    const now = Date.now();
+    const last = this.throws.filter((x) => x.from === p.id && x.item === 'finger').pop();
+    if (last && now - last.t < 1500) return;
+    this.throws.push({ id: ++this.fxSeq, from: p.id, to: t.id, item: 'finger', t: now });
+    if (this.throws.length > 20) this.throws.shift();
+  }
+
   // Fait jouer un joueur absent (bouton de l'hôte)
   autoAct(by, targetId) {
     if (!by.host) throw new GameError("Seul l'hôte peut faire ça");
@@ -613,6 +646,8 @@ class Game {
         doomed: this.doomed.includes(p.id),
         spec: !!p.spec,
         tally: this.tally[p.id],
+        look: p.look,
+        gaze: p.gaze,
       })),
       turn: this.turn,
       trick: {

@@ -103,7 +103,7 @@ const server = http.createServer(async (req, res) => {
         const room = { game: new Game(code), clients: new Set() };
         rooms.set(code, room);
         room.game.options.jokers = !!body.jokers;
-        const p = room.game.addPlayer(body.name);
+        const p = room.game.addPlayer(body.name, body.look);
         return send(res, 200, { room: code, token: p.token });
       }
       const room = rooms.get(String(body.room || '').toUpperCase());
@@ -111,7 +111,7 @@ const server = http.createServer(async (req, res) => {
       const g = room.game;
       g.lastActivity = Date.now();
       if (action === 'join') {
-        const { p, pending } = g.join(body.name);
+        const { p, pending } = g.join(body.name, body.look);
         broadcast(room);
         return send(res, 200, { room: g.code, token: p.token, pending });
       }
@@ -123,6 +123,12 @@ const server = http.createServer(async (req, res) => {
       }
       const me = g.byToken(body.token);
       if (!me) throw new GameError('Session expirée, rejoins à nouveau');
+      if (action === 'gaze') { // regard en direct : message léger, sans renvoyer tout l'état
+        const gz = g.setGaze(me, body.y, body.p);
+        const msg = `event: gaze\ndata: ${JSON.stringify({ pid: me.id, y: gz.y, p: gz.p })}\n\n`;
+        for (const cl of room.clients) if (cl.pid !== me.id) cl.res.write(msg);
+        return send(res, 200, { ok: true });
+      }
       switch (action) {
         case 'start': g.start(me); break;
         case 'option': g.setOption(me, body.key, body.value); break;
@@ -137,9 +143,11 @@ const server = http.createServer(async (req, res) => {
         case 'accept': g.accept(me, body.target); break;
         case 'chat': g.say(me, body.text); break;
         case 'throw': g.throwAt(me, body.item, body.target); break;
+        case 'gesture': g.gesture(me, body.target); break;
+        case 'look': g.setLook(me, body.look); break;
         default: throw new GameError('Action inconnue');
       }
-      const cosmetic = ['chat', 'throw', 'emote'].includes(action);
+      const cosmetic = ['chat', 'throw', 'emote', 'gesture', 'look'].includes(action);
       if (!cosmetic) g.version++;
       broadcast(room);
       if (!cosmetic) scheduleAuto(room);

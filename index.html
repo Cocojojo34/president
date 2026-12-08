@@ -191,6 +191,7 @@ body.mode3d #game{z-index:1;pointer-events:none}
 body.mode3d #game>*{pointer-events:auto}
 body.mode3d #game>#table,body.mode3d #game>#feed,body.mode3d #game>#status{pointer-events:none}
 body.mode3d .stack{display:none}
+body.mode3d #table{justify-content:flex-end;padding-bottom:2px}
 body.mode3d .seat .sr{display:none}
 body.mode3d .seat{min-width:0;padding:5px 9px}
 body.mode3d .sn{font-size:12px}
@@ -199,6 +200,22 @@ body.mode3d .seat{background:rgba(0,0,0,.55);backdrop-filter:blur(3px)}
 body.mode3d .feed,body.mode3d .status,body.mode3d .carre,body.mode3d .cap,body.mode3d .empty,body.mode3d .top .meta{text-shadow:0 1px 4px #000,0 0 10px #000}
 body.mode3d .handwrap{background:linear-gradient(0deg,rgba(0,0,0,.6),rgba(0,0,0,0))}
 body.mode3d .actions{background:rgba(0,0,0,.6)}
+.perso{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.perso h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);font-weight:600;margin-bottom:6px}
+#pvCanvas{width:100%;height:220px;display:block;border-radius:12px;background:radial-gradient(ellipse at 50% 65%,rgba(226,184,74,.22),rgba(0,0,0,.3))}
+.roles{display:flex;gap:5px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
+.roles::-webkit-scrollbar{display:none}
+.roles button,.chips button{flex:none;font-size:12px;padding:5px 9px;border-radius:16px;background:rgba(255,255,255,.07);color:var(--ink);border:1px solid var(--line)}
+.roles button.on,.chips button.on{background:var(--gold);color:#2a1d00;font-weight:700}
+.opt{display:flex;align-items:center;gap:10px;margin-top:9px}
+.opt>span{width:62px;font-size:12px;color:var(--mute);flex:none}
+.sw,.chips{display:flex;gap:6px;flex-wrap:wrap}
+.sw button{width:27px;height:27px;border-radius:50%;border:2px solid rgba(255,255,255,.25)}
+.sw button.on{border-color:#fff;box-shadow:0 0 0 2px var(--gold)}
+.aimbar{position:fixed;left:50%;top:57%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:6px;background:rgba(12,6,4,.85);border:1.5px solid #ff5f7a;border-radius:14px;padding:6px 10px;font-size:14px;color:#fff;white-space:nowrap;max-width:94vw;overflow-x:auto;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.aimbar b{color:#ffb3c0;margin-right:2px}
+.aimbar button{font-size:21px;background:rgba(255,255,255,.1);border-radius:9px;padding:3px 7px;flex:none}
+.xhair{position:fixed;left:50%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid rgba(255,255,255,.85);border-radius:50%;z-index:3;pointer-events:none;box-shadow:0 0 6px #000}
 .hint3d{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;color:#fff;font-size:13px;background:rgba(0,0,0,.6);padding:7px 14px;border-radius:20px;pointer-events:none;animation:fadeout 4.2s forwards;white-space:nowrap}
 @keyframes fadeout{0%,75%{opacity:1}100%{opacity:0}}
 
@@ -259,6 +276,17 @@ body.mode3d .actions{background:rgba(0,0,0,.6)}
     <div class="code" id="lCode"></div>
     <button class="btn ghost wide" id="shareBtn" style="margin-top:8px">📨 Inviter mes potes</button>
     <ul class="plist" id="lPlayers"></ul>
+    <div class="perso">
+      <h3>Ton perso</h3>
+      <canvas id="pvCanvas"></canvas>
+      <div class="roles" id="pvRoles"></div>
+      <div class="opt"><span>Peau</span><div class="sw" id="swSkin"></div></div>
+      <div class="opt"><span>Cheveux</span><div class="sw" id="swHair"></div></div>
+      <div class="opt"><span>Coiffure</span><div class="chips" id="swStyle"></div></div>
+      <div class="opt"><span>T-shirt</span><div class="sw" id="swShirt"></div></div>
+      <label class="check"><input type="checkbox" id="swBeard"> Barbe</label>
+      <p class="hint" style="margin-top:6px">Les accessoires (couronne, haillons, bandages…) arrivent tout seuls selon ton rang.</p>
+    </div>
     <label class="check" id="lJokWrap"><input type="checkbox" id="lJokers"> Jouer avec les 2 jokers</label>
     <button class="btn gold wide" style="margin-top:16px" id="startBtn">Distribuer les cartes</button>
     <p class="hint" id="lHint"></p>
@@ -284,7 +312,6 @@ body.mode3d .actions{background:rgba(0,0,0,.6)}
     <button class="ib" id="homeBtn" title="Quitter la table">🏠</button>
     <button class="ib" id="shareBtn2" title="Inviter">📨</button>
     <button class="ib" id="chatBtn" title="Chat, réactions et projectiles">💬<span id="chatBadge" class="badge hidden"></span></button>
-    <button class="ib" id="d3Btn" title="Vue 3D du bar">3D</button>
     <button class="ib" id="sndBtn" title="Son">🔊</button>
     <button class="ib" id="logBtn" title="Historique et règles">📜</button>
   </div>
@@ -331,6 +358,8 @@ body.mode3d .actions{background:rgba(0,0,0,.6)}
 </div>
 <div id="toast"></div>
 <div id="announce"></div>
+<div id="aimBar" class="aimbar hidden"></div>
+<div id="xhair" class="xhair hidden"></div>
 
 <script>
 'use strict';
@@ -343,6 +372,11 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 let S=null, es=null, sel=new Set();
+let T3=null,mode3d=false,t3fail=false;
+const PAL={skin:['#ffe0c4','#f1c9a5','#e0ac69','#c68642','#8d5524','#5a3720'],hair:['#141414','#3b2416','#6b4423','#a0522d','#e2c27a','#eeeeee','#7a7a7a','#3a6fd8'],shirt:['#f4f1ea','#1f1f24','#2f5fa8','#2f8f5b','#c0392b','#6d4c9e','#e0a526','#1e7f86','#e86fa6','#e8792b'],style:['Court','Hérissé','Long','Chauve','Afro','Chignon']};
+let myLook=null;
+try{myLook=JSON.parse(localStorage.getItem('president_look')||'null')}catch(e){}
+if(!myLook||typeof myLook!=='object')myLook={skin:Math.floor(Math.random()*6),hair:Math.floor(Math.random()*8),shirt:Math.floor(Math.random()*10),style:Math.floor(Math.random()*6),beard:Math.random()<.3};
 let seenRound=null, dealing=false, popPending=false, pileKey='';
 const COMBO_UP=['Simple','Double','Triple','Carré'];
 let session=null;
@@ -367,6 +401,7 @@ function connect(){
   history.replaceState(null,'','?room='+session.room);
   es=new EventSource(`/events?room=${encodeURIComponent(session.room)}&token=${encodeURIComponent(session.token)}`);
   es.onmessage=e=>{S=JSON.parse(e.data);render()};
+  es.addEventListener('gaze',e=>{if(T3&&mode3d){try{const d=JSON.parse(e.data);T3.gaze(d.pid,d.y,d.p)}catch(_){}}});
   es.onerror=()=>{
     if(es.readyState===2){ // serveur a refusé : partie disparue
       es=null;saveSession(null);S=null;show('home');
@@ -388,13 +423,13 @@ function getName(){
 }
 $('#createBtn').onclick=async()=>{
   const name=getName();if(!name)return;
-  try{const r=await post('create',{name,jokers:$('#jokers').checked});saveSession(r);connect()}catch(e){toast(e.message)}
+  try{const r=await post('create',{name,jokers:$('#jokers').checked,look:myLook});saveSession(r);connect()}catch(e){toast(e.message)}
 };
 $('#joinBtn').onclick=async()=>{
   const name=getName();if(!name)return;
   const room=$('#code').value.trim().toUpperCase();
   if(room.length!==4){toast('Le code fait 4 caractères');return}
-  try{saveSession(null);const r=await post('join',{name,room});saveSession(r);connect()}catch(e){toast(e.message)}
+  try{saveSession(null);const r=await post('join',{name,room,look:myLook});saveSession(r);connect()}catch(e){toast(e.message)}
 };
 $('#code').addEventListener('keydown',e=>{if(e.key==='Enter')$('#joinBtn').click()});
 
@@ -443,34 +478,75 @@ function updBadge(){const b=$('#chatBadge');b.textContent=unread;b.classList.tog
 $('#chatBtn').onclick=()=>chatOpen?closeChat():openChat();
 $('#chatClose').onclick=closeChat;
 
-// ---------- vue 3D (bar) ----------
-let T3=null,mode3d=false;
-try{mode3d=localStorage.getItem('president_3d')!=='0'}catch(e){mode3d=true}
-async function set3d(on){
-  mode3d=on;try{localStorage.setItem('president_3d',on?'1':'0')}catch(e){}
-  $('#d3Btn').classList.toggle('on',on);
-  if(!on){if(T3)T3.unmount();document.body.classList.remove('mode3d');return}
-  if(!T3){
-    try{T3=await import('/table3d.js?v=2')}
-    catch(e){console.error(e);mode3d=false;$('#d3Btn').classList.remove('on');toast("La 3D n'a pas pu se charger sur cet appareil");return}
-  }
-  if(!mode3d)return;
-  up3d();
-  const h=document.createElement('div');h.className='hint3d';h.textContent='👆 Glisse pour regarder autour de toi · double-tap pour recentrer';document.body.appendChild(h);setTimeout(()=>h.remove(),4300);
+// ---------- vue 3D (bar) : toujours active ----------
+async function boot3d(){
+  try{T3=await import('/table3d.js?v=3');mode3d=true;T3.setHandlers({onAim:aimChanged,onGaze:sendGaze})}
+  catch(e){console.error(e);t3fail=true;mode3d=false;toast("La 3D n'a pas pu se charger sur cet appareil (mode simplifié)");return}
+  if(S)render();
+  updPreview();
 }
 function up3d(){
   if(!mode3d||!T3)return;
-  if(!S||!S.me||S.waiting){T3.unmount();document.body.classList.remove('mode3d');return}
-  try{T3.mount();document.body.classList.add('mode3d');T3.update(S)}catch(e){console.error(e)}
+  if(!S||!S.me||S.waiting){T3.unmount();document.body.classList.remove('mode3d');renderAim();return}
+  try{T3.mount();document.body.classList.add('mode3d');T3.update(S);hint3d()}
+  catch(e){console.error(e);mode3d=false;t3fail=true;try{T3.unmount()}catch(_){}document.body.classList.remove('mode3d');toast("La 3D n'est pas disponible sur cet appareil (mode simplifié)");render()}
+  renderAim();
 }
-$('#d3Btn').onclick=()=>set3d(!mode3d);
-if(mode3d)set3d(true);
+let hinted=false;
+function hint3d(){if(hinted||!S||S.phase==='lobby')return;hinted=true;const h=document.createElement('div');h.className='hint3d';h.textContent='👆 Glisse pour regarder · touche un joueur pour le viser · double-tap pour recentrer';document.body.appendChild(h);setTimeout(()=>h.remove(),4300)}
+// regard en direct : une seule requête à la fois, toujours la dernière position
+let gzBusy=false,gzNext=null;
+function sendGaze(y,p){if(!session||!S||!S.me)return;gzNext={y,p};if(!gzBusy)flushGaze()}
+async function flushGaze(){gzBusy=true;while(gzNext){const g=gzNext;gzNext=null;try{await post('gaze',g)}catch(e){}}gzBusy=false}
+// viser un joueur : doigt d'honneur + projectiles
+let aimPid=null;
+function aimChanged(pid){aimPid=pid;renderAim()}
+function renderAim(){
+  const bar=$('#aimBar'),p=aimPid&&mode3d&&S&&S.me&&S.players.find(x=>x.id===aimPid);
+  $('#xhair').classList.toggle('hidden',!p);
+  if(!p||$('#game').classList.contains('hidden')){bar.classList.add('hidden');return}
+  const o=throwOptions();
+  let h=`🎯 <b>${esc(p.name)}</b><button data-fg title="Doigt d'honneur">🖕</button>`;
+  if(o.targets.some(t=>t.id===p.id))h+=o.items.map(k=>`<button data-it="${k}" title="Lancer ${ITEMS[k][1]}">${ITEMS[k][0]}</button>`).join('');
+  bar.innerHTML=h;bar.classList.remove('hidden');
+  bar.querySelector('[data-fg]').onclick=()=>act('gesture',{target:p.id});
+  bar.querySelectorAll('[data-it]').forEach(b=>b.onclick=()=>act('throw',{item:b.dataset.it,target:p.id}));
+}
+// personnalisation du perso (salon)
+const ROLES_PV=['Neutre','Roi','Prince','Cardinal','Évêque','Prêtre','Moine','Gueux','Lépreux'];
+let pvRole='Neutre',lookT=null,lookSynced=false;
+function initPerso(){
+  $('#pvRoles').innerHTML=ROLES_PV.map(r=>`<button data-r="${r}">${ROLE_ICON[r]} ${r}</button>`).join('');
+  $('#pvRoles').querySelectorAll('button').forEach(b=>b.onclick=()=>{pvRole=b.dataset.r;drawPerso()});
+  const sw=(id,key)=>{$(id).innerHTML=PAL[key].map((c,i)=>`<button data-i="${i}" style="background:${c}" aria-label="${key} ${i+1}"></button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>setLook(key,+b.dataset.i))};
+  sw('#swSkin','skin');sw('#swHair','hair');sw('#swShirt','shirt');
+  $('#swStyle').innerHTML=PAL.style.map((n,i)=>`<button data-i="${i}">${n}</button>`).join('');
+  $('#swStyle').querySelectorAll('button').forEach(b=>b.onclick=()=>setLook('style',+b.dataset.i));
+  $('#swBeard').onchange=e=>setLook('beard',e.target.checked);
+  drawPerso();
+}
+function setLook(k,v){myLook={...myLook,[k]:v};try{localStorage.setItem('president_look',JSON.stringify(myLook))}catch(e){}drawPerso();clearTimeout(lookT);lookT=setTimeout(()=>{if(session&&S&&S.me)act('look',{look:myLook})},250)}
+function sameLook(a,b){return !!a&&!!b&&['skin','hair','shirt','style'].every(k=>a[k]===b[k])&&!!a.beard===!!b.beard}
+function drawPerso(){
+  for(const [id,k] of [['#swSkin','skin'],['#swHair','hair'],['#swShirt','shirt'],['#swStyle','style']])$(id).querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.i===myLook[k]));
+  $('#swBeard').checked=!!myLook.beard;
+  $('#pvRoles').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.r===pvRole));
+  updPreview();
+}
+function updPreview(){
+  const cv=$('#pvCanvas');cv.classList.toggle('hidden',!T3||t3fail);
+  if(!T3||t3fail)return;
+  if(!$('#lobby').classList.contains('hidden')){try{T3.preview(cv,myLook,pvRole)}catch(e){console.error(e);cv.classList.add('hidden')}}
+  else T3.stopPreview();
+}
+initPerso();
+boot3d();
 $('#sayForm').onsubmit=e=>{e.preventDefault();const v=$('#sayIn').value.trim();if(!v)return;$('#sayIn').value='';act('chat',{text:v})};
 let muted=false;try{muted=localStorage.getItem('president_mute')==='1'}catch(e){}
 const setSnd=()=>{$('#sndBtn').textContent=muted?'🔇':'🔊'};setSnd();
 $('#sndBtn').onclick=()=>{muted=!muted;try{localStorage.setItem('president_mute',muted?'1':'0')}catch(e){}setSnd();if(!muted)beep('turn')};
 
-function show(id){['home','lobby','wait','game'].forEach(x=>$('#'+x).classList.toggle('hidden',x!==id))}
+function show(id){['home','lobby','wait','game'].forEach(x=>$('#'+x).classList.toggle('hidden',x!==id));updPreview()}
 
 function cardHTML(c,cls=''){
   if(c.r===13) return `<div class="card jk ${cls}" data-id="${c.id}"><div class="c2"><span>★</span>JOKER</div></div>`;
@@ -498,11 +574,14 @@ function render(){
   $('#logList').innerHTML=S.log.slice().reverse().map(l=>`<li>${esc(l)}</li>`).join('');
   up3d();
   effects();
+  renderAim();
 }
 
 function renderLobby(){
   show('lobby');$('#results').classList.add('hidden');document.body.classList.remove('rev','myturn');
   $('#lCode').textContent=S.code;
+  const mine=S.players.find(p=>p.id===S.me.id);
+  if(!lookSynced&&mine){lookSynced=true;if(!sameLook(mine.look,myLook))act('look',{look:myLook})}
   $('#lPlayers').innerHTML=S.players.map(p=>`<li><span class="dot ${p.connected?'':'off'}"></span><span class="nm">${esc(p.name)}${p.id===S.me.id?' <span style="color:var(--mute);font-weight:400">(toi)</span>':''}</span>${p.host?'<span class="tag">hôte</span>':''}${S.me.host&&p.id!==S.me.id?`<button class="x" data-kick="${p.id}" title="Exclure">✕</button>`:''}</li>`).join('');
   $('#lPlayers').querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>act('kick',{target:b.dataset.kick}));
   $('#lJokers').checked=S.options.jokers;
@@ -721,6 +800,11 @@ function checkDeal(){
   } else if(seenRound===null||S.round>seenRound) seenRound=S.round;
 }
 function dealAnim(){
+  if(mode3d&&T3&&document.body.classList.contains('mode3d')){ // distribution en 3D sur la table
+    const ps=S.players.filter(p=>!p.spec&&p.count>0);
+    let ms=0;try{ms=T3.deal(ps.map(p=>p.id),ps.map(p=>[p.id,p.count]))}catch(e){console.error(e)}
+    if(ms){setTimeout(()=>{dealing=false;popPending=true;render()},Math.max(300,ms-250));return}
+  }
   const ov=document.createElement('div');ov.className='dealov';document.body.appendChild(ov);
   const probe=document.querySelector('#hand .card');
   const cw=probe?probe.offsetWidth:64,ch=probe?probe.offsetHeight:92;
@@ -794,7 +878,7 @@ function effects(){
   if(S.phase==='results'&&p.phase!=='results') beep('win');
 }
 function floatEmo(x){
-  if(mode3d&&T3){T3.emote(x);return}
+  if(mode3d&&T3&&document.body.classList.contains('mode3d')){T3.emote(x);return}
   const i=S.players.findIndex(p=>p.id===x.pid);
   const seat=document.querySelectorAll('#seats .seat')[i];
   if(!seat||$('#game').classList.contains('hidden'))return;
@@ -816,31 +900,42 @@ function renderChat(){
   el.innerHTML=(S.chat||[]).map(m=>`<li class="${m.pid===S.me.id?'mine':''}"><b>${esc(m.name)}</b> ${esc(m.text)}</li>`).join('')||'<li style="color:var(--mute)">Aucun message pour l\'instant.</li>';
   if(atBottom||!renderChat.done){el.scrollTop=el.scrollHeight;renderChat.done=true}
 }
-function renderThrows(){
-  if(!S||!S.me)return;
+function throwOptions(){
   const ROYAL=['Roi','Prince'],LOW=['Gueux','Lépreux'];
   const role=(S.players.find(p=>p.id===S.me.id)||{}).role||'Neutre';
   const others=S.players.filter(p=>p.id!==S.me.id);
-  let items,targets,lbl;
-  if(LOW.includes(role)){items=['tomato'];targets=others.filter(p=>ROYAL.includes(p.role));lbl='🍅 Tomates sur la royauté'}
-  else if(ROYAL.includes(role)){items=['coins'];targets=others;lbl="🪙 Jette des pièces d'or au peuple"}
-  else{items=['baguette','fish','egg','sock','banana'];targets=others;lbl='Choisis ton projectile'}
+  if(LOW.includes(role))return{items:['tomato'],targets:others.filter(p=>ROYAL.includes(p.role)),lbl:'🍅 Tomates sur la royauté'};
+  if(ROYAL.includes(role))return{items:['coins'],targets:others,lbl:"🪙 Jette des pièces d'or au peuple"};
+  return{items:['baguette','fish','egg','sock','banana'],targets:others,lbl:'Choisis ton projectile'};
+}
+function renderThrows(){
+  if(!S||!S.me)return;
+  const {items,targets,lbl}=throwOptions(),others=S.players.filter(p=>p.id!==S.me.id);
   if(!items.includes(throwItem))throwItem=items[0];
   let h=`<div class="lbl">${lbl}</div>`;
   if(items.length>1) h+=items.map(k=>`<button data-it="${k}" style="${k===throwItem?'border-color:var(--gold);background:rgba(226,184,74,.4)':''}">${ITEMS[k][0]}</button>`).join('')+'<div style="flex-basis:100%;height:0"></div>';
   h+=targets.length?targets.map(p=>`<button data-tg="${p.id}">${ITEMS[throwItem][0]} sur ${esc(p.name)}</button>`).join(''):'<span class="lbl">Personne à viser pour l\'instant</span>';
+  if(others.length)h+=`<div class="lbl">🖕 Doigt d'honneur</div>`+others.map(p=>`<button data-fg="${p.id}">🖕 ${esc(p.name)}</button>`).join('');
   $('#throwRow').innerHTML=h;
+  $('#throwRow').querySelectorAll('[data-fg]').forEach(b=>b.onclick=()=>{act('gesture',{target:b.dataset.fg});closeChat()});
   $('#throwRow').querySelectorAll('[data-it]').forEach(b=>b.onclick=()=>{throwItem=b.dataset.it;renderThrows()});
   $('#throwRow').querySelectorAll('[data-tg]').forEach(b=>b.onclick=()=>{act('throw',{item:throwItem,target:b.dataset.tg});closeChat()});
 }
 function seatCenter(pid){const s=document.querySelector(`#seats .seat[data-pid="${pid}"]`);if(!s)return null;const r=s.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,el:s}}
 function throwAnim(x){
   if($('#game').classList.contains('hidden'))return;
+  const fn=(S.players.find(p=>p.id===x.from)||{}).name||'?',tn=(S.players.find(p=>p.id===x.to)||{}).name||'?';
+  const in3d=mode3d&&T3&&document.body.classList.contains('mode3d');
+  if(x.item==='finger'){
+    feed(`🖕 <b>${esc(fn)}</b> fait un doigt d'honneur à <b>${esc(tn)}</b>`);beep('cut');
+    if(x.to===S.me.id){try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}}
+    if(in3d){T3.finger(x);return}
+    floatEmo({pid:x.from,e:'🖕'});return;
+  }
   const a=seatCenter(x.from),b=seatCenter(x.to);if(!a||!b)return;
   const it=ITEMS[x.item]||['❓','un truc'];
-  const fn=(S.players.find(p=>p.id===x.from)||{}).name||'?',tn=(S.players.find(p=>p.id===x.to)||{}).name||'?';
   feed(`${it[0]} <b>${esc(fn)}</b> lance ${it[1]} sur <b>${esc(tn)}</b> !`);
-  if(mode3d&&T3){T3.throwFx(x);return}
+  if(in3d){T3.throwFx(x);setTimeout(()=>{beep(x.item==='coins'?'coin':'splat');if(x.to===S.me.id){try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}},700);return}
   const n=x.item==='coins'?7:1;
   for(let i=0;i<n;i++){
     const el=document.createElement('div');el.className='proj';el.textContent=it[0];
