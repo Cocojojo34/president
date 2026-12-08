@@ -287,6 +287,7 @@ body.mode3d .actions{background:rgba(0,0,0,.6)}
       <label class="check"><input type="checkbox" id="swBeard"> Barbe</label>
       <p class="hint" style="margin-top:6px">Les accessoires (couronne, haillons, bandages…) arrivent tout seuls selon ton rang.</p>
     </div>
+    <button class="btn ghost wide" id="botBtn" style="margin-top:4px">🤖 Ajouter un bot</button>
     <label class="check" id="lJokWrap"><input type="checkbox" id="lJokers"> Jouer avec les 2 jokers</label>
     <button class="btn gold wide" style="margin-top:16px" id="startBtn">Distribuer les cartes</button>
     <p class="hint" id="lHint"></p>
@@ -334,7 +335,8 @@ body.mode3d .actions{background:rgba(0,0,0,.6)}
     <h2>Fin de la manche</h2>
     <ul class="rank" id="rList"></ul>
     <div id="rMembers"></div>
-    <button class="btn gold wide" style="margin-top:14px" id="nextBtn">Manche suivante</button>
+    <button class="btn ghost wide" style="margin-top:12px;font-size:13px;padding:9px" id="botBtn2">🤖 Ajouter un bot</button>
+    <button class="btn gold wide" style="margin-top:10px" id="nextBtn">Manche suivante</button>
     <p class="hint" id="rHint"></p>
     <button class="btn ghost wide" style="margin-top:8px;font-size:13px;padding:9px" id="rLeave">🏠 Quitter la table</button>
   </div>
@@ -445,6 +447,7 @@ function invite(){
 }
 $('#shareBtn').onclick=invite;$('#shareBtn2').onclick=invite;
 $('#startBtn').onclick=()=>act('start');
+$('#botBtn').onclick=()=>act('addbot');$('#botBtn2').onclick=()=>act('addbot');
 $('#nextBtn').onclick=()=>act('start');
 $('#lJokers').onchange=e=>act('option',{key:'jokers',value:e.target.checked});
 async function leaveTable(){if(T3)T3.unmount();document.body.classList.remove('mode3d');await act('leave');if(es)es.close();es=null;saveSession(null);S=null;history.replaceState(null,'','/');document.body.classList.remove('rev','myturn');$('#results').classList.add('hidden');show('home')}
@@ -582,15 +585,16 @@ function renderLobby(){
   $('#lCode').textContent=S.code;
   const mine=S.players.find(p=>p.id===S.me.id);
   if(!lookSynced&&mine){lookSynced=true;if(!sameLook(mine.look,myLook))act('look',{look:myLook})}
-  $('#lPlayers').innerHTML=S.players.map(p=>`<li><span class="dot ${p.connected?'':'off'}"></span><span class="nm">${esc(p.name)}${p.id===S.me.id?' <span style="color:var(--mute);font-weight:400">(toi)</span>':''}</span>${p.host?'<span class="tag">hôte</span>':''}${S.me.host&&p.id!==S.me.id?`<button class="x" data-kick="${p.id}" title="Exclure">✕</button>`:''}</li>`).join('');
+  $('#lPlayers').innerHTML=S.players.map(p=>`<li><span class="dot ${p.connected?'':'off'}"></span><span class="nm">${esc(p.name)}${p.id===S.me.id?' <span style="color:var(--mute);font-weight:400">(toi)</span>':''}</span>${p.host?'<span class="tag">hôte</span>':''}${p.bot?'<span class="tag">🤖 bot</span>':''}${S.me.host&&p.id!==S.me.id?`<button class="x" data-kick="${p.id}" title="Exclure">✕</button>`:''}</li>`).join('');
   $('#lPlayers').querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>act('kick',{target:b.dataset.kick}));
   $('#lJokers').checked=S.options.jokers;
   $('#lJokers').disabled=!S.me.host;
   $('#startBtn').classList.toggle('hidden',!S.me.host);
+  $('#botBtn').classList.toggle('hidden',!S.me.host||S.players.length>=8);
   $('#startBtn').disabled=S.players.length<3;
   const n=S.players.length;
   $('#lHint').textContent=S.me.host
-    ?(n<3?`${n}/3 joueurs minimum — envoie le lien à tes potes`:`${n} joueurs · ${S.options.jokers?'54 cartes avec jokers':'52 cartes'}`)
+    ?(n<3?`${n}/3 joueurs minimum — envoie le lien à tes potes ou ajoute des bots`:`${n} joueurs · ${S.options.jokers?'54 cartes avec jokers':'52 cartes'}`)
     :"En attente que l'hôte distribue…";
 }
 
@@ -746,6 +750,7 @@ function renderResults(){
   $('#results').querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>act('kick',{target:b.dataset.kick}));
   $('#results').querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>act('accept',{target:b.dataset.acc}));
   $('#nextBtn').classList.toggle('hidden',!me.host);
+  $('#botBtn2').classList.toggle('hidden',!me.host||S.players.length>=8);
   $('#nextBtn').disabled=S.players.length<3;
   $('#rHint').textContent=me.host?"Vérifie qui est à la table, puis lance la manche suivante.":"En attente que l'hôte relance…";
 }

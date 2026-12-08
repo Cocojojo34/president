@@ -142,7 +142,7 @@ class Game {
     this.finished = this.finished.filter((x) => x !== id);
     this.bad = this.bad.filter((x) => x !== id);
     this.doomed = this.doomed.filter((x) => x !== id);
-    if (p.host && this.players.length) this.players[0].host = true;
+    if (p.host && this.players.length) (this.players.find((x) => !x.bot) || this.players[0]).host = true;
     this.addLog(`${p.name} ${kicked ? 'a été exclu de la table' : 'quitte la table'}`);
     if (this.phase === 'exchange' && !Object.keys(this.pending).length) this.beginPlay();
     if (this.phase === 'playing') {
@@ -596,6 +596,54 @@ class Game {
     if (this.throws.length > 20) this.throws.shift();
   }
 
+  // ---------- bots ----------
+  addBot(by) {
+    if (!by.host) throw new GameError("Seul l'hôte peut ajouter un bot");
+    if (this.players.length + this.requests.length >= 8) throw new GameError('Table pleine (8 joueurs max)');
+    const NAMES_B = ['Bot Gégé', 'Bot Momo', 'Bot Lulu', 'Bot Dédé', 'Bot Titi', 'Bot Riri', 'Bot Fifi', 'Bot Nono'];
+    const taken = new Set([...this.players, ...this.requests].map((x) => x.name.toLowerCase()));
+    const name = NAMES_B.find((n) => !taken.has(n.toLowerCase())) || 'Bot ' + rid(3);
+    const inRound = this.phase === 'exchange' || this.phase === 'playing';
+    const p = { id: rid(6), token: rid(24), name, hand: [], host: false, connected: 0, bot: true, spec: inRound, look: cleanLook(), gaze: null };
+    this.players.push(p);
+    this.tally[p.id] = { pres: 0, tdc: 0 };
+    this.addLog(`🤖 ${name} s'installe à la table${inRound ? ' (jouera la prochaine manche)' : ''}`);
+    return p;
+  }
+
+  // Le bot choisit son coup : petites cartes d'abord, garde ses 2 et jokers, évite de finir sur un 2
+  botMove(p) {
+    const best = this.best(), lead = !this.trick.plays.length;
+    if (!lead && this.trick.trap && this.trick.trap.target === p.id) return { pass: true };
+    const cands = this.tries(p).filter((ids) => this.legal(p, ids));
+    if (!cands.length) return lead ? { ids: [p.hand[0].id] } : { pass: true };
+    const count = {};
+    p.hand.forEach((c) => { count[c.r] = (count[c.r] || 0) + 1; });
+    const scored = cands.map((ids) => {
+      const cards = ids.map((id) => p.hand.find((c) => c.id === id));
+      const nat = cards.filter((c) => c.r !== JOKER), r = nat.length ? nat[0].r : JOKER;
+      const rest = p.hand.filter((c) => !ids.includes(c.id));
+      let sc = r === JOKER ? 60 : this.str(r);
+      sc += (cards.length - nat.length) * 25;                       // éviter de griller ses jokers
+      if (r === best) sc += p.hand.length > 4 ? 30 : 5;            // garder ses 2 pour la fin
+      if (nat.length && count[r] > nat.length && ids.length < 4) sc += 3; // ne pas casser une paire
+      if (ids.length === 4) sc = this.str(r) <= 4 ? -5 : sc + 40;  // révolution seulement avec des petites cartes
+      if (!rest.length && cards.some((c) => c.r === best)) sc += 500; // finir sur un 2 = lépreux
+      if (rest.length && rest.every((c) => c.r === best)) sc += 200;  // sinon on finirait forcément sur un 2
+      if (lead) sc -= ids.length * 0.5;                              // en ouverture, vider les groupes
+      return { ids, sc, r };
+    }).sort((a, b) => a.sc - b.sc);
+    const pick = scored[0];
+    if (!lead && (pick.sc >= 25 && p.hand.length > 5 && Math.random() < 0.6 || pick.sc >= 200)) return { pass: true };
+    return { ids: pick.ids };
+  }
+
+  botGive(p) {
+    const pend = this.pending[p.id];
+    const nj = p.hand.filter((c) => c.r !== JOKER).sort((a, b) => this.str(a.r) - this.str(b.r));
+    return (pend.best ? nj.slice(-pend.n) : nj.slice(0, pend.n)).map((c) => c.id);
+  }
+
   // Fait jouer un joueur absent (bouton de l'hôte)
   autoAct(by, targetId) {
     if (!by.host) throw new GameError("Seul l'hôte peut faire ça");
@@ -637,7 +685,8 @@ class Game {
         name: p.name,
         host: p.host,
         count: p.hand.length,
-        connected: p.connected > 0,
+        connected: !!p.bot || p.connected > 0,
+        bot: !!p.bot,
         role: this.roles[p.id] || null,
         out: this.trick.out.has(p.id),
         passed: this.trick.passed.has(p.id),

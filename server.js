@@ -37,7 +37,56 @@ function scheduleAuto(room) {
     g.version++;
     broadcast(room);
     scheduleAuto(room);
+    scheduleBots(room);
   }, 1300);
+}
+
+// Les bots jouent tout seuls (avec un petit temps de réflexion)
+const BOT_LINES = { cut: ['Carré ! 😎', 'Coupé, merci au revoir', 'Trop facile', 'Hop, on ferme !'], two: ['Et BIM le 2', 'Pas aujourd\'hui 😏', 'Ça coupe !'], done: ['Fini ! Bisous', 'Je vous attends au bar 🍻', 'GG les gueux'] };
+function scheduleBots(room) {
+  clearTimeout(room.botT);
+  const g = room.game;
+  let delay = 0, fn = null;
+  if (g.phase === 'exchange') {
+    const id = Object.keys(g.pending).find((k) => { const p = g.byId(k), v = g.pending[k]; return p && p.bot && !(v.wait && g.pending[v.wait]); });
+    if (id) { delay = 1100; fn = () => { const p = g.byId(id); g.giveBack(p, g.botGive(p)); }; }
+  } else if (g.phase === 'playing') {
+    const cutter = g.players.find((x) => x.bot && g.cutOption(x));
+    const p = g.byId(g.turn);
+    if (cutter && Math.random() < 0.65) { delay = 700; fn = () => { g.play(cutter, g.cutOption(cutter), true); botSay(g, cutter, 'cut'); }; }
+    else if (p && p.bot) {
+      delay = 850 + Math.random() * 750;
+      fn = () => {
+        const m = g.botMove(p);
+        if (m.pass) g.pass(p);
+        else {
+          g.play(p, m.ids);
+          const last = g.lastTrick && g.lastTrick.plays[g.lastTrick.plays.length - 1];
+          if (!p.hand.length) botSay(g, p, 'done');
+          else if (last && last.pid === p.id && g.lastTrick.reason === 'two') botSay(g, p, 'two');
+        }
+      };
+    }
+  }
+  if (!fn) return;
+  const v = g.version;
+  room.botT = setTimeout(() => {
+    if (g.version !== v) return;
+    try { fn(); } catch (e) {
+      // filet de sécurité : le bot ne doit jamais bloquer la partie
+      const p = g.byId(g.turn);
+      try { if (p && p.bot) { if (g.trick.plays.length) g.pass(p); else g.play(p, [p.hand[0].id]); } else return; } catch (e2) { return; }
+    }
+    g.version++;
+    broadcast(room);
+    scheduleAuto(room);
+    scheduleBots(room);
+  }, delay);
+}
+function botSay(g, p, kind) {
+  if (Math.random() > 0.45) return;
+  const L = BOT_LINES[kind];
+  try { g.say(p, L[Math.floor(Math.random() * L.length)]); } catch (e) {}
 }
 
 function send(res, code, obj) {
@@ -145,12 +194,13 @@ const server = http.createServer(async (req, res) => {
         case 'throw': g.throwAt(me, body.item, body.target); break;
         case 'gesture': g.gesture(me, body.target); break;
         case 'look': g.setLook(me, body.look); break;
+        case 'addbot': g.addBot(me); break;
         default: throw new GameError('Action inconnue');
       }
       const cosmetic = ['chat', 'throw', 'emote', 'gesture', 'look'].includes(action);
       if (!cosmetic) g.version++;
       broadcast(room);
-      if (!cosmetic) scheduleAuto(room);
+      if (!cosmetic) { scheduleAuto(room); scheduleBots(room); }
       return send(res, 200, { ok: true });
     } catch (e) {
       if (e instanceof GameError) return send(res, 400, { error: e.message });
