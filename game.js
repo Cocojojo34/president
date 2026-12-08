@@ -61,6 +61,9 @@ class Game {
     this.announces = [];
     this.annSeq = 0;
     this.requests = []; // demandes pour rejoindre en cours de partie
+    this.chat = [];
+    this.throws = [];
+    this.fxSeq = 0;
     this.version = 0;
     this.resetRoundState();
   }
@@ -225,11 +228,11 @@ class Game {
       const pres = ranking[0], tdc = ranking[n - 1];
       // chacun donne lui-même : lépreux/gueux leurs meilleures cartes, roi/prince celles de leur choix
       this.pending[tdc] = { to: pres, n: 2, best: true };
-      this.pending[pres] = { to: tdc, n: 2, best: false };
+      this.pending[pres] = { to: tdc, n: 2, best: false, wait: tdc };
       if (n >= 4) {
         const vp = ranking[1], vtdc = ranking[n - 2];
         this.pending[vtdc] = { to: vp, n: 1, best: true };
-        this.pending[vp] = { to: vtdc, n: 1, best: false };
+        this.pending[vp] = { to: vtdc, n: 1, best: false, wait: vtdc };
       }
       this.starter = tdc;
       this.phase = 'exchange';
@@ -255,6 +258,7 @@ class Game {
     if (this.phase !== 'exchange') throw new GameError("Pas de phase d'échange");
     const pend = this.pending[p.id];
     if (!pend) throw new GameError("Tu n'as rien à donner");
+    if (pend.wait && this.pending[pend.wait]) throw new GameError(`Attends l'offrande de ${this.name(pend.wait)}`);
     ids = [...new Set(ids || [])];
     if (ids.length !== pend.n) throw new GameError(`Choisis exactement ${pend.n} carte${pend.n > 1 ? 's' : ''}`);
     const cards = ids.map((id) => p.hand.find((c) => c.id === id));
@@ -331,7 +335,9 @@ class Game {
     if (n < 1 || n > 4) throw new GameError('Pose de 1 à 4 cartes');
     const nat = cards.filter((c) => c.r !== JOKER);
     if (nat.some((c) => c.r !== nat[0].r)) throw new GameError('Les cartes doivent avoir la même valeur (jokers à part)');
-    const rank = nat.length ? nat[0].r : JOKER;
+    // Joker(s) seul(s) sur un « … ou ta gueule » : ils remplacent la carte demandée
+    const forcedNow = this.trick.plays.length ? this.forcedRank() : null;
+    const rank = nat.length ? nat[0].r : forcedNow !== null ? forcedNow : JOKER;
     if (n === 4) {
       // 4 cartes pareilles d'un coup = révolution
       if (cut) throw new GameError('Une révolution se pose à ton tour');
@@ -395,10 +401,10 @@ class Game {
     if (!p.hand.length && this.doomed.includes(p.id)) {
       this.addLog(`${p.name} n'a plus de cartes mais reste lépreux`);
     } else if (!p.hand.length) {
-      const isBad = cards.some((c) => c.r === JOKER || c.r === best0);
+      const isBad = cards.some((c) => c.r === best0); // finir sur un joker est permis
       if (isBad) {
         this.bad.push(p.id);
-        this.addLog(`${p.name} finit sur ${rank === JOKER ? 'un joker' : 'un ' + NAMES[best0]} : direction lépreux !`);
+        this.addLog(`${p.name} finit sur un ${NAMES[best0]} : direction lépreux !`);
       } else {
         this.finished.push(p.id);
         kingDone = this.finished.length === 1;
@@ -528,6 +534,35 @@ class Game {
     if (this.emotes.length > 20) this.emotes.shift();
   }
 
+  // ---------- chat et projectiles ----------
+  say(p, text) {
+    text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (!text) return;
+    const now = Date.now();
+    const last = this.chat.filter((m) => m.pid === p.id).pop();
+    if (last && now - last.t < 600) throw new GameError('Doucement sur le chat 😅');
+    this.chat.push({ id: ++this.fxSeq, pid: p.id, name: p.name, text, t: now });
+    if (this.chat.length > 60) this.chat.shift();
+  }
+
+  throwAt(p, item, targetId) {
+    const ROYAL = ['Roi', 'Prince'], LOW = ['Gueux', 'Lépreux'];
+    const role = this.roles[p.id] || 'Neutre';
+    const t = this.byId(targetId);
+    if (!t || t.id === p.id) throw new GameError('Cible invalide');
+    const trole = this.roles[t.id] || 'Neutre';
+    let ok;
+    if (LOW.includes(role)) ok = item === 'tomato' && ROYAL.includes(trole);
+    else if (ROYAL.includes(role)) ok = item === 'coins';
+    else ok = ['baguette', 'fish', 'egg', 'sock', 'banana'].includes(item);
+    if (!ok) throw new GameError('Tu ne peux pas lancer ça');
+    const now = Date.now();
+    const last = this.throws.filter((x) => x.from === p.id).pop();
+    if (last && now - last.t < 1200) return;
+    this.throws.push({ id: ++this.fxSeq, from: p.id, to: t.id, item, t: now });
+    if (this.throws.length > 20) this.throws.shift();
+  }
+
   // Fait jouer un joueur absent (bouton de l'hôte)
   autoAct(by, targetId) {
     if (!by.host) throw new GameError("Seul l'hôte peut faire ça");
@@ -562,6 +597,8 @@ class Game {
       emotes: this.emotes.filter((x) => Date.now() - x.t < 5000),
       announces: this.announces.filter((x) => Date.now() - x.t < 10000),
       requests: this.requests.map((r) => ({ id: r.id, name: r.name })),
+      chat: this.chat.slice(-40),
+      throws: this.throws.filter((x) => Date.now() - x.t < 5000),
       players: this.players.map((p) => ({
         id: p.id,
         name: p.name,
@@ -587,7 +624,7 @@ class Game {
         lastPid: top ? top.pid : null,
       },
       lastTrick: this.lastTrick ? { winner: this.lastTrick.winner, reason: this.lastTrick.reason, plays: this.lastTrick.plays.slice(-5).map((x) => ({ name: x.name, cards: x.cards, rank: x.rank, n: x.n })) } : null,
-      pending: Object.entries(this.pending).map(([id, v]) => ({ id, name: this.name(id), to: v.to, toName: this.name(v.to), n: v.n, best: !!v.best })),
+      pending: Object.entries(this.pending).map(([id, v]) => ({ id, name: this.name(id), to: v.to, toName: this.name(v.to), n: v.n, best: !!v.best, waiting: !!(v.wait && this.pending[v.wait]) })),
       results: this.results,
       log: this.log.slice(-40),
     };

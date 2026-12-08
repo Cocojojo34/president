@@ -127,11 +127,14 @@ const server = http.createServer(async (req, res) => {
         case 'leave': g.removePlayer(me.id, me); break;
         case 'kick': if (!g.refuse(me, body.target)) g.removePlayer(body.target, me); break;
         case 'accept': g.accept(me, body.target); break;
+        case 'chat': g.say(me, body.text); break;
+        case 'throw': g.throwAt(me, body.item, body.target); break;
         default: throw new GameError('Action inconnue');
       }
-      g.version++;
+      const cosmetic = ['chat', 'throw', 'emote'].includes(action);
+      if (!cosmetic) g.version++;
       broadcast(room);
-      scheduleAuto(room);
+      if (!cosmetic) scheduleAuto(room);
       return send(res, 200, { ok: true });
     } catch (e) {
       if (e instanceof GameError) return send(res, 400, { error: e.message });
