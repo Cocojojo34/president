@@ -14,12 +14,14 @@ export const PALETTE = {
 const EYES = [0x5b3a1e, 0x2e6db4, 0x3f7d3a, 0x6b4a2b];
 const HAT_Y = [0.35, 0.38, 0.35, 0.34, 0.47, 0.36];
 
-const TABLE_R = 1.15, TABLE_Y = 0.78, SEAT_R = 1.62, EYE_Y = 1.42, CAM_Z = SEAT_R + 0.27, DEF_PITCH = -0.3, TILT = 0.48;
+const TABLE_R = 1.15, TABLE_Y = 0.78, SEAT_R = 1.62, EYE_Y = 1.42, CAM_Z = SEAT_R + 0.27, DEF_PITCH = -0.3, TILT = 0.4;
 const CARD_W = 0.16, CARD_H = 0.232;
 
 let renderer = null, scene, camera, canvas, mounted = false, raf = 0, clock;
 const players = new Map();
 let pileG, pileMap = new Map(), pileRound = -1, pileN = 0, pileKey = '';
+let heap, heapShown = 0, heapWant = 0, collecting = 0;
+const HEAP_X = 0.58, HEAP_Z = -0.42;
 let meId = null, lastS = null, meProps = null, meRing = null, meKey = '', fpArm = null, myLook = null;
 let yaw = 0, pitch = DEF_PITCH, drag = null, aimOn = false, aimId = null, lastTap = 0, sentY = 0, sentP = DEF_PITCH, sentT = 0;
 const anims = [];
@@ -765,6 +767,10 @@ export function mount() {
     buildBar();
     pileG = new THREE.Group(); pileG.position.y = TABLE_Y + 0.003; scene.add(pileG);
     meRing = ring(); meRing.position.set(0, TABLE_Y + 0.006, 0.82); scene.add(meRing);
+    // la défausse : le tas des plis rangés, sur le côté de la table
+    const edge = M(0xf4efe2, { roughness: 0.7 });
+    heap = new THREE.Mesh(new THREE.BoxGeometry(CARD_W * 1.2, 1, CARD_H * 1.2), [edge, edge, backMat(), edge, edge, edge]);
+    heap.position.set(HEAP_X, 0, HEAP_Z); heap.rotation.y = 0.35; heap.castShadow = true; heap.receiveShadow = true; heap.visible = false; pileG.add(heap);
     bindLook();
   }
   mounted = true;
@@ -954,6 +960,9 @@ export function update(S) {
     P.l2 = `${p.role ? (ROLE_ICON[p.role] || '') + ' ' + p.role + ' · ' : ''}${st}`;
     P.turn = S.turn === p.id && S.phase === 'playing';
     P.count = p.spec ? 0 : p.count;
+    const outNow = S.phase === 'playing' && (p.out || p.passed) && S.trick.plays.length > 0;
+    if (outNow && P.wasOut === false) popText(P, '💨 Passe');
+    P.wasOut = outNow;
     setLabel(P, p.id);
     refreshFan(P, p.id);
   });
@@ -995,9 +1004,9 @@ function pileTargets(plays) {
   shown.forEach((pl, j) => {
     const d = shown.length - 1 - j, last = d === 0, n = pl.cards.length;
     const q = rng(hash(pl.cards.map((c) => c.id).join()));
-    const sc = last ? 2.15 : 1.55;
-    const gap = CARD_W * sc * (last ? (n > 2 ? 0.56 : 0.66) : 0.42);
-    const bx = last ? 0 : (q() - 0.5) * 0.3, bz = last ? 0.12 : -0.1 - d * 0.075 + (q() - 0.5) * 0.06, rot = last ? 0 : (q() - 0.5) * 0.7;
+    const sc = last ? 1.45 : 1.15;
+    const gap = CARD_W * sc * (last ? (n > 2 ? 0.62 : 0.72) : 0.42);
+    const bx = last ? 0 : (q() - 0.5) * 0.24, bz = last ? 0.14 : -0.08 - d * 0.06 + (q() - 0.5) * 0.05, rot = last ? 0 : (q() - 0.5) * 0.7;
     pl.cards.forEach((c, i) => {
       const off = (i - (n - 1) / 2) * gap;
       const x = bx + Math.cos(rot) * off, z = bz - Math.sin(rot) * off;
@@ -1024,37 +1033,73 @@ function fadeAway(m, to, dur) {
   const p0 = m.position.clone(); m.userData.tw = (m.userData.tw || 0) + 1;
   anim(dur, (k) => { if (to) m.position.lerpVectors(p0, to, ease(k)); m.material.opacity = 1 - k; }, () => { pileG.remove(m); m.material.dispose(); });
 }
+function setHeap(n) {
+  heapShown = Math.max(0, n);
+  heap.visible = heapShown > 0;
+  heap.scale.y = Math.max(1, heapShown) * 0.0016;
+  heap.position.y = heap.scale.y / 2;
+}
+function placeCard(T, isNew) {
+  let m = pileMap.get(T.c.id);
+  const mat = cardMat(T.c, T.dim);
+  if (!m) {
+    m = new THREE.Mesh(CARD_GEO, mat); m.castShadow = true; m.receiveShadow = true;
+    m.rotation.set(T.rx, 0, T.rz); m.scale.setScalar(T.s); m.position.set(T.x, T.y, T.z);
+    pileG.add(m); pileMap.set(T.c.id, m);
+    if (isNew && T.lastOf) { const from = playOrigin(T.pid); from.y -= pileG.position.y; m.rotation.x = -Math.PI / 2; m.scale.setScalar(0.6); tweenTo(m, T, 380, from); return T.pid; }
+  } else { m.material = mat; tweenTo(m, T, 300); }
+  return null;
+}
 function updatePile(S, N, i0) {
-  const plays = S.trick.plays || [];
-  const key = S.round + ':' + plays.map((p) => p.cards.map((c) => c.id).join(',')).join('|');
+  const plays = S.trick.plays || [], lt = S.lastTrick;
+  const ltKey = lt && lt.plays ? lt.plays.map((p) => p.cards.map((c) => c.id).join(',')).join('|') + lt.reason : '';
+  const key = S.round + ':' + plays.map((p) => p.cards.map((c) => c.id).join(',')).join('|') + (plays.length ? '' : '#' + ltKey);
+  // nombre de cartes déjà rangées dans la défausse
+  if (S.phase === 'playing') {
+    const deckN = S.options && S.options.jokers ? 54 : 52;
+    heapWant = deckN - S.players.reduce((a, p) => a + (p.count || 0), 0) - plays.reduce((a, p) => a + p.cards.length, 0);
+  } else heapWant = 0;
+  const had = pileN > 0 || pileMap.size > 0;
+  const willCollect = key !== pileKey && !plays.length && had && lt && S.round === pileRound;
+  if (!collecting && !willCollect) setHeap(heapWant);
   if (key === pileKey) return;
   pileKey = key;
-  if (S.round !== pileRound) { for (const m of pileMap.values()) pileG.remove(m); pileMap.clear(); pileRound = S.round; pileN = 0; }
+  if (S.round !== pileRound) { for (const m of pileMap.values()) pileG.remove(m); pileMap.clear(); pileRound = S.round; pileN = 0; collecting = 0; setHeap(heapWant); if (!plays.length) return; }
+  if (!plays.length) { if (had && lt) collectTrick(S, lt); pileN = 0; return; }
   const targets = pileTargets(plays);
   const isNew = plays.length > pileN;
-  // pli ramassé : les cartes glissent vers le gagnant
-  let to = null;
-  if (!plays.length && pileMap.size) {
-    const w = S.lastTrick && S.players.find((p) => p.name === S.lastTrick.winner);
-    if (w) { const sp = seatPos(S.players.indexOf(w), N, i0); to = new THREE.Vector3(sp.x * 0.55, 0.01, sp.z * 0.55); }
-  }
-  for (const [id, m] of pileMap) if (!targets.has(id)) { fadeAway(m, to, to ? 480 : 300); pileMap.delete(id); }
+  for (const [id, m] of pileMap) if (!targets.has(id)) { fadeAway(m, null, 300); pileMap.delete(id); }
   let newPid = null;
-  for (const [id, T] of targets) {
-    let m = pileMap.get(id);
-    const mat = cardMat(T.c, T.dim);
-    if (!m) {
-      m = new THREE.Mesh(CARD_GEO, mat); m.castShadow = true; m.receiveShadow = true;
-      m.rotation.set(T.rx, 0, T.rz); m.scale.setScalar(T.s); m.position.set(T.x, T.y, T.z);
-      pileG.add(m); pileMap.set(id, m);
-      if (isNew && T.lastOf) { const from = playOrigin(T.pid); from.y -= pileG.position.y; m.rotation.x = -Math.PI / 2; m.scale.setScalar(0.7); tweenTo(m, T, 380, from); newPid = T.pid; }
-    } else {
-      m.material = mat;
-      tweenTo(m, T, 300);
-    }
-  }
+  for (const T of targets.values()) newPid = placeCard(T, isNew) || newPid;
   if (newPid && newPid !== meId) reachArm(newPid);
   pileN = plays.length;
+}
+// Fin du pli : on montre la carte qui ferme, puis celui qui a gagné range le pli dans la défausse
+function collectTrick(S, lt) {
+  const T = lt.plays && lt.plays.length ? pileTargets(lt.plays) : new Map();
+  const known = new Set(pileMap.keys());
+  let closer = null;
+  for (const t of T.values()) { const p = placeCard(t, !known.has(t.c.id)); if (p) closer = p; }
+  if (closer && closer !== meId) reachArm(closer);
+  const meshes = [...pileMap.values()]; pileMap.clear();
+  const w = S.players.find((p) => p.name === lt.winner);
+  const HOLD = closer ? 1250 : 850;
+  if (w && w.id !== meId) anim(1, () => {}, () => reachArm(w.id), HOLD - 200);
+  collecting++;
+  const base = heapShown;
+  meshes.forEach((m, i) => {
+    let st = null;
+    const jx = (Math.random() - 0.5) * 0.02, jz = (Math.random() - 0.5) * 0.02, rz = 0.35 + (Math.random() - 0.5) * 0.3;
+    anim(560, (k) => {
+      if (!st) { m.userData.tw = (m.userData.tw || 0) + 1; st = { p: m.position.clone(), rx: m.rotation.x, rz: m.rotation.z, s: m.scale.x }; }
+      const e = ease(k), y1 = (base + i + 1) * 0.0016 + 0.004;
+      m.position.set(st.p.x + (HEAP_X + jx - st.p.x) * e, st.p.y + (y1 - st.p.y) * e + Math.sin(k * Math.PI) * 0.12, st.p.z + (HEAP_Z + jz - st.p.z) * e);
+      m.rotation.x = st.rx + (Math.PI / 2 - st.rx) * e; m.rotation.z = st.rz + (-rz - st.rz) * e;
+      m.scale.setScalar(st.s + (1.2 - st.s) * e);
+      if (k > 0.5 && m.material !== backMat()) m.material = backMat();
+    }, () => { pileG.remove(m); setHeap(Math.max(heapShown, base + i + 1)); if (i === meshes.length - 1) { collecting = Math.max(0, collecting - 1); if (!collecting) setHeap(Math.max(heapWant, heapShown)); } }, HOLD + i * 50);
+  });
+  if (!meshes.length) collecting = Math.max(0, collecting - 1);
 }
 
 // ---------- distribution animée ----------
@@ -1163,6 +1208,11 @@ function fpFinger() {
   const p0 = new THREE.Vector3(0.2, -0.75, -0.55), p1 = new THREE.Vector3(0.13, -0.12, -0.5);
   const g = fpArm;
   anim(1600, (k) => { const s = k < 0.2 ? ease(k / 0.2) : k > 0.8 ? 1 - ease((k - 0.8) / 0.2) : 1; g.position.lerpVectors(p0, p1, s); g.rotation.z = Math.sin(k * 26) * 0.05 * s; }, () => { removeObj(g); if (fpArm === g) fpArm = null; });
+}
+function popText(P, text) {
+  const t = canvasTex(256, 96, (g, w, h) => { g.fillStyle = 'rgba(20,14,10,.85)'; rr(g, 4, 4, w - 8, h - 8, 30); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 44px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(text, w / 2, 64); });
+  const s = spriteOf(t); s.scale.set(0.42, 0.158, 1); s.renderOrder = 13; s.position.y = -0.3; P.anchor.add(s);
+  anim(1500, (k) => { s.position.y = -0.3 + k * 0.15; s.material.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3; }, () => removeObj(s));
 }
 export function gaze(pid, y, p) { const P = players.get(pid); if (P) P.gaze = { y, p }; }
 export function emote(x) {

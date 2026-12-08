@@ -55,7 +55,7 @@ function scheduleBots(room) {
     const p = g.byId(g.turn);
     if (cutter && Math.random() < 0.65) { delay = 700; fn = () => { g.play(cutter, g.cutOption(cutter), true); botSay(g, cutter, 'cut'); }; }
     else if (p && p.bot) {
-      delay = 850 + Math.random() * 750;
+      delay = 850 + Math.random() * 750 + (g.trick.plays.length ? 0 : 1600); // laisse le temps de voir le pli rangé
       fn = () => {
         const m = g.botMove(p);
         if (m.pass) g.pass(p);

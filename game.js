@@ -707,7 +707,7 @@ class Game {
         need: top ? top.n : 0,
         lastPid: top ? top.pid : null,
       },
-      lastTrick: this.lastTrick ? { winner: this.lastTrick.winner, reason: this.lastTrick.reason, plays: this.lastTrick.plays.slice(-5).map((x) => ({ name: x.name, cards: x.cards, rank: x.rank, n: x.n })) } : null,
+      lastTrick: this.lastTrick ? { winner: this.lastTrick.winner, reason: this.lastTrick.reason, plays: this.lastTrick.plays.slice(-5).map((x) => ({ name: x.name, pid: x.pid, cards: x.cards, rank: x.rank, n: x.n })) } : null,
       pending: Object.entries(this.pending).map(([id, v]) => ({ id, name: this.name(id), to: v.to, toName: this.name(v.to), n: v.n, best: !!v.best, waiting: !!(v.wait && this.pending[v.wait]) })),
       results: this.results,
       log: this.log.slice(-40),

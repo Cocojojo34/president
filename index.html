@@ -216,6 +216,11 @@ body.mode3d .actions{background:rgba(0,0,0,.6)}
 .aimbar b{color:#ffb3c0;margin-right:2px}
 .aimbar button{font-size:21px;background:rgba(255,255,255,.1);border-radius:9px;padding:3px 7px;flex:none}
 .xhair{position:fixed;left:50%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid rgba(255,255,255,.85);border-radius:50%;z-index:3;pointer-events:none;box-shadow:0 0 6px #000}
+.trickmsg{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:8;text-align:center;pointer-events:none;opacity:0;width:max-content;max-width:92vw}
+.trickmsg.show{animation:tmsg 2.4s ease-out forwards}
+.trickmsg b{display:block;font-family:Georgia,serif;font-size:30px;color:#fff;text-shadow:0 3px 0 #5e0f1b,0 0 18px rgba(0,0,0,.8)}
+.trickmsg span{display:inline-block;margin-top:6px;font-size:15px;font-weight:650;color:#2a1d00;background:var(--gold2);padding:5px 12px;border-radius:20px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+@keyframes tmsg{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}20%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
 .hint3d{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;color:#fff;font-size:13px;background:rgba(0,0,0,.6);padding:7px 14px;border-radius:20px;pointer-events:none;animation:fadeout 4.2s forwards;white-space:nowrap}
 @keyframes fadeout{0%,75%{opacity:1}100%{opacity:0}}
 
@@ -361,6 +366,7 @@ body.mode3d .actions{background:rgba(0,0,0,.6)}
 <div id="toast"></div>
 <div id="announce"></div>
 <div id="aimBar" class="aimbar hidden"></div>
+<div id="trickMsg" class="trickmsg"></div>
 <div id="xhair" class="xhair hidden"></div>
 
 <script>
@@ -654,7 +660,7 @@ function renderGame(){
     if(lt){
       const why={revolution:'🔄 Révolution !',carre:'Carré fermé !',two:`Un ${NAMES[S.best]} coupe le pli !`,joker:'Joker !',pass:'Tout le monde passe.',roi:'Nouveau pli !'}[lt.reason];
       if(lt.plays&&lt.plays.length&&lt.plays[0].n) h+=stackHTML(lt.plays,false,true);
-      h+=`<div class="empty"><b>${why}</b><br>${esc(lt.winner)} ramasse le pli</div>`;
+      h+=`<div class="empty"><b>${why}</b><br>${esc(lt.winner)} range le pli</div>`;
     } else h+=`<div class="empty">Le tapis est vide</div>`;
   }
   $('#table').innerHTML=dealing?'':h;
@@ -869,7 +875,7 @@ function nextAnn(){
 function effects(){
   if(!S||!S.me)return;
   const p=prev;
-  prev={turn:S.turn,plays:S.trick.plays.length,phase:S.phase,round:S.round};
+  prev={turn:S.turn,plays:S.trick.plays.length,phase:S.phase,round:S.round,lts:ltSig(S.lastTrick)};
   (S.emotes||[]).forEach(x=>{if(x.t<=lastEmo)return;lastEmo=x.t;floatEmo(x)});
   (S.announces||[]).forEach(x=>{if(x.id<=lastAnn)return;lastAnn=x.id;feed(`${esc(x.who)} : ${esc(x.text)}`,'ann');if(p)beep('card')});
   (S.chat||[]).forEach(m=>{if(m.id<=lastChat)return;lastChat=m.id;if(!p)return;feed(`<b>${esc(m.name)}</b> ${esc(m.text)}`);if(mode3d&&T3)T3.say(m);if(!chatOpen&&m.pid!==S.me.id){unread++;updBadge();beep('msg')}});
@@ -880,7 +886,18 @@ function effects(){
   if(S.phase==='playing'&&S.turn===S.me.id&&p.turn!==S.me.id){beep('turn');try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}}
   else if(S.trick.plays.length>p.plays) beep('card');
   else if(S.trick.plays.length<p.plays&&S.lastTrick) beep(S.lastTrick.reason==='revolution'?'rev':'cut');
+  if(S.phase==='playing'&&S.round===p.round&&S.lastTrick&&!S.trick.plays.length&&(p.plays>0||S.lastTrick!==p.lt)&&ltSig(S.lastTrick)!==p.lts) trickMsg();
   if(S.phase==='results'&&p.phase!=='results') beep('win');
+}
+// Message bien visible à chaque fin de pli : pourquoi il se ferme et qui le range
+function ltSig(lt){return lt?lt.reason+':'+(lt.plays||[]).map(p=>p.cards.map(c=>c.id).join()).join('|'):''}
+function trickMsg(){
+  const lt=S.lastTrick,top=lt.plays&&lt.plays[lt.plays.length-1];
+  const T={revolution:'🔄 Révolution !',carre:'✂️ Carré fermé !',two:`✂️ ${top&&top.n>1?'Les':'Le'} ${NAMES[top?top.rank:S.best]} coupe${top&&top.n>1?'nt':''} !`,joker:'🃏 Le joker coupe !',pass:'😶 Tout le monde passe',roi:'👑 Le Roi a fini : pli rangé'}[lt.reason]||'Pli terminé';
+  const nx=S.players.find(p=>p.id===S.turn),me=S.me.id;
+  const who=lt.winner===(S.players.find(p=>p.id===me)||{}).name?'Tu ranges le pli':`${lt.winner} range le pli`;
+  const next=nx?(nx.id===me?' · à toi de jouer !':nx.name===lt.winner?' et rejoue':` · à ${nx.name} de jouer`):'';
+  const el=$('#trickMsg');el.innerHTML=`<b>${esc(T)}</b><span>${esc(who+next)}</span>`;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
 }
 function floatEmo(x){
   if(mode3d&&T3&&document.body.classList.contains('mode3d')){T3.emote(x);return}
