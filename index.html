@@ -183,6 +183,25 @@ body.myturn .hand{filter:drop-shadow(0 0 10px rgba(245,215,126,.35))}
 @keyframes shake{25%{transform:translateX(-4px) rotate(-2deg)}75%{transform:translateX(4px) rotate(2deg)}}
 .flycard{position:fixed;z-index:44;pointer-events:none}
 
+/* ---------- mode 3D ---------- */
+#c3d{position:fixed;inset:0;z-index:0;display:block}
+.ib.on{background:var(--gold);color:#2a1d00;font-weight:800}
+body.mode3d .screen{z-index:2}
+body.mode3d #game{z-index:1;pointer-events:none}
+body.mode3d #game>*{pointer-events:auto}
+body.mode3d #game>#table,body.mode3d #game>#feed,body.mode3d #game>#status{pointer-events:none}
+body.mode3d .stack{display:none}
+body.mode3d .seat .sr{display:none}
+body.mode3d .seat{min-width:0;padding:5px 9px}
+body.mode3d .sn{font-size:12px}
+body.mode3d .sc{margin-top:2px}
+body.mode3d .seat{background:rgba(0,0,0,.55);backdrop-filter:blur(3px)}
+body.mode3d .feed,body.mode3d .status,body.mode3d .carre,body.mode3d .cap,body.mode3d .empty,body.mode3d .top .meta{text-shadow:0 1px 4px #000,0 0 10px #000}
+body.mode3d .handwrap{background:linear-gradient(0deg,rgba(0,0,0,.6),rgba(0,0,0,0))}
+body.mode3d .actions{background:rgba(0,0,0,.6)}
+.hint3d{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;color:#fff;font-size:13px;background:rgba(0,0,0,.6);padding:7px 14px;border-radius:20px;pointer-events:none;animation:fadeout 4.2s forwards;white-space:nowrap}
+@keyframes fadeout{0%,75%{opacity:1}100%{opacity:0}}
+
 /* ---------- overlays ---------- */
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}
 .ov .box{max-width:420px}
@@ -265,6 +284,7 @@ body.myturn .hand{filter:drop-shadow(0 0 10px rgba(245,215,126,.35))}
     <button class="ib" id="homeBtn" title="Quitter la table">🏠</button>
     <button class="ib" id="shareBtn2" title="Inviter">📨</button>
     <button class="ib" id="chatBtn" title="Chat, réactions et projectiles">💬<span id="chatBadge" class="badge hidden"></span></button>
+    <button class="ib" id="d3Btn" title="Vue 3D du bar">3D</button>
     <button class="ib" id="sndBtn" title="Son">🔊</button>
     <button class="ib" id="logBtn" title="Historique et règles">📜</button>
   </div>
@@ -392,7 +412,7 @@ $('#shareBtn').onclick=invite;$('#shareBtn2').onclick=invite;
 $('#startBtn').onclick=()=>act('start');
 $('#nextBtn').onclick=()=>act('start');
 $('#lJokers').onchange=e=>act('option',{key:'jokers',value:e.target.checked});
-async function leaveTable(){await act('leave');if(es)es.close();es=null;saveSession(null);S=null;history.replaceState(null,'','/');document.body.classList.remove('rev','myturn');$('#results').classList.add('hidden');show('home')}
+async function leaveTable(){if(T3)T3.unmount();document.body.classList.remove('mode3d');await act('leave');if(es)es.close();es=null;saveSession(null);S=null;history.replaceState(null,'','/');document.body.classList.remove('rev','myturn');$('#results').classList.add('hidden');show('home')}
 $('#leaveBtn').onclick=leaveTable;
 $('#rLeave').onclick=leaveTable;
 $('#waitCancel').onclick=leaveTable;
@@ -422,6 +442,29 @@ function closeChat(){chatOpen=false;$('#chatSheet').classList.add('hidden')}
 function updBadge(){const b=$('#chatBadge');b.textContent=unread;b.classList.toggle('hidden',!unread)}
 $('#chatBtn').onclick=()=>chatOpen?closeChat():openChat();
 $('#chatClose').onclick=closeChat;
+
+// ---------- vue 3D (bar) ----------
+let T3=null,mode3d=false;
+try{mode3d=localStorage.getItem('president_3d')!=='0'}catch(e){mode3d=true}
+async function set3d(on){
+  mode3d=on;try{localStorage.setItem('president_3d',on?'1':'0')}catch(e){}
+  $('#d3Btn').classList.toggle('on',on);
+  if(!on){if(T3)T3.unmount();document.body.classList.remove('mode3d');return}
+  if(!T3){
+    try{T3=await import('/table3d.js?v=2')}
+    catch(e){console.error(e);mode3d=false;$('#d3Btn').classList.remove('on');toast("La 3D n'a pas pu se charger sur cet appareil");return}
+  }
+  if(!mode3d)return;
+  up3d();
+  const h=document.createElement('div');h.className='hint3d';h.textContent='👆 Glisse pour regarder autour de toi · double-tap pour recentrer';document.body.appendChild(h);setTimeout(()=>h.remove(),4300);
+}
+function up3d(){
+  if(!mode3d||!T3)return;
+  if(!S||!S.me||S.waiting){T3.unmount();document.body.classList.remove('mode3d');return}
+  try{T3.mount();document.body.classList.add('mode3d');T3.update(S)}catch(e){console.error(e)}
+}
+$('#d3Btn').onclick=()=>set3d(!mode3d);
+if(mode3d)set3d(true);
 $('#sayForm').onsubmit=e=>{e.preventDefault();const v=$('#sayIn').value.trim();if(!v)return;$('#sayIn').value='';act('chat',{text:v})};
 let muted=false;try{muted=localStorage.getItem('president_mute')==='1'}catch(e){}
 const setSnd=()=>{$('#sndBtn').textContent=muted?'🔇':'🔊'};setSnd();
@@ -440,19 +483,20 @@ function render(){
   if(!S)return;
   if(S.waiting){show('wait');$('#waitTxt').textContent=`${S.name}, en attente que l'hôte t'accepte à la table ${S.code}…`;return;}
   if(!S.me){ // exclu, refusé ou parti
-    if(es)es.close();es=null;saveSession(null);show('home');document.body.classList.remove('rev','myturn');$('#results').classList.add('hidden');$('#homeMsg').textContent="Tu n'es plus à la table.";return;
+    if(es)es.close();es=null;saveSession(null);show('home');document.body.classList.remove('rev','myturn');$('#results').classList.add('hidden');if(T3)T3.unmount();document.body.classList.remove('mode3d');$('#homeMsg').textContent="Tu n'es plus à la table.";return;
   }
   // nettoyer la sélection (cartes plus en main)
   const handIds=new Set(S.me.hand.map(c=>c.id));
   for(const id of [...sel]) if(!handIds.has(id)) sel.delete(id);
 
-  if(S.phase==='lobby'){seenRound=S.round;return renderLobby();}
+  if(S.phase==='lobby'){seenRound=S.round;renderLobby();up3d();return;}
   show('game');
   checkDeal();
   renderGame();
   $('#results').classList.toggle('hidden',S.phase!=='results');
   if(S.phase==='results') renderResults();
   $('#logList').innerHTML=S.log.slice().reverse().map(l=>`<li>${esc(l)}</li>`).join('');
+  up3d();
   effects();
 }
 
@@ -739,7 +783,7 @@ function effects(){
   prev={turn:S.turn,plays:S.trick.plays.length,phase:S.phase,round:S.round};
   (S.emotes||[]).forEach(x=>{if(x.t<=lastEmo)return;lastEmo=x.t;floatEmo(x)});
   (S.announces||[]).forEach(x=>{if(x.id<=lastAnn)return;lastAnn=x.id;feed(`${esc(x.who)} : ${esc(x.text)}`,'ann');if(p)beep('card')});
-  (S.chat||[]).forEach(m=>{if(m.id<=lastChat)return;lastChat=m.id;if(!p)return;feed(`<b>${esc(m.name)}</b> ${esc(m.text)}`);if(!chatOpen&&m.pid!==S.me.id){unread++;updBadge();beep('msg')}});
+  (S.chat||[]).forEach(m=>{if(m.id<=lastChat)return;lastChat=m.id;if(!p)return;feed(`<b>${esc(m.name)}</b> ${esc(m.text)}`);if(mode3d&&T3)T3.say(m);if(!chatOpen&&m.pid!==S.me.id){unread++;updBadge();beep('msg')}});
   (S.throws||[]).forEach(x=>{if(x.id<=lastThrow)return;lastThrow=x.id;if(p)throwAnim(x)});
   if(chatOpen){renderChat();renderThrows()}
   if(!p)return;
@@ -750,6 +794,7 @@ function effects(){
   if(S.phase==='results'&&p.phase!=='results') beep('win');
 }
 function floatEmo(x){
+  if(mode3d&&T3){T3.emote(x);return}
   const i=S.players.findIndex(p=>p.id===x.pid);
   const seat=document.querySelectorAll('#seats .seat')[i];
   if(!seat||$('#game').classList.contains('hidden'))return;
@@ -795,6 +840,7 @@ function throwAnim(x){
   const it=ITEMS[x.item]||['❓','un truc'];
   const fn=(S.players.find(p=>p.id===x.from)||{}).name||'?',tn=(S.players.find(p=>p.id===x.to)||{}).name||'?';
   feed(`${it[0]} <b>${esc(fn)}</b> lance ${it[1]} sur <b>${esc(tn)}</b> !`);
+  if(mode3d&&T3){T3.throwFx(x);return}
   const n=x.item==='coins'?7:1;
   for(let i=0;i<n;i++){
     const el=document.createElement('div');el.className='proj';el.textContent=it[0];
@@ -813,6 +859,7 @@ function throwAnim(x){
 }
 // Les cartes jouées volent de la main / du siège jusqu'au tapis
 function flyCards(pl){
+  if(mode3d&&T3)return;
   const pile=document.querySelector('#table .grp.last');if(!pile||document.hidden)return;
   let from;
   if(pl.pid===S.me.id){const h=$('#hand').getBoundingClientRect();from={x:h.left+h.width/2,y:h.top+h.height/2}}

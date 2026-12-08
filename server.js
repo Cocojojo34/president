@@ -63,6 +63,14 @@ const server = http.createServer(async (req, res) => {
     return fs.createReadStream(INDEX).pipe(res);
   }
 
+  if (req.method === 'GET' && url.pathname === '/table3d.js') {
+    const f = [path.join(__dirname, 'public', 'table3d.js'), path.join(__dirname, 'table3d.js')].find((x) => fs.existsSync(x));
+    if (f) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return fs.createReadStream(f).pipe(res);
+    }
+  }
+
   if (req.method === 'GET' && url.pathname === '/events') {
     const room = rooms.get((url.searchParams.get('room') || '').toUpperCase());
     const tk = url.searchParams.get('token');
